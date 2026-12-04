@@ -86,16 +86,24 @@ $bootFile = SITE_ROOT . '/assets/js/boot.js';
 $assetSeed = (is_file($cssFile) ? filemtime($cssFile) : 1) . ':' . (is_file($jsFile) ? filemtime($jsFile) : 1) . ':' . (is_file($bootFile) ? filemtime($bootFile) : 1);
 define('ASSET_VERSION', substr(hash('sha256', $assetSeed), 0, 8));
 
-$mediaFiles = [
-    SITE_ROOT . '/assets/badges/lockup-ink.svg',
-    SITE_ROOT . '/assets/brand/mark.svg',
-    SITE_ROOT . '/assets/kit/aifriendly-badge-kit.zip',
-    SITE_ROOT . '/og-en.png',
-    SITE_ROOT . '/favicon.svg',
-];
+$mediaFiles = array_merge(
+    glob(SITE_ROOT . '/assets/badges/*') ?: [],
+    glob(SITE_ROOT . '/assets/brand/*') ?: [],
+    glob(SITE_ROOT . '/assets/kit/*') ?: [],
+    [
+        SITE_ROOT . '/og-en.png',
+        SITE_ROOT . '/og-zh.png',
+        SITE_ROOT . '/favicon.svg',
+        SITE_ROOT . '/favicon-32.png',
+        SITE_ROOT . '/apple-touch-icon.png',
+        SITE_ROOT . '/icon-192.png',
+        SITE_ROOT . '/icon-512.png',
+    ]
+);
+sort($mediaFiles);
 $mediaSeed = '';
 foreach ($mediaFiles as $mediaFile) {
-    $mediaSeed .= (is_file($mediaFile) ? filemtime($mediaFile) : 1) . ':';
+    $mediaSeed .= (is_file($mediaFile) ? filemtime($mediaFile) . ':' . filesize($mediaFile) : '1') . ':';
 }
 define('MEDIA_VERSION', substr(hash('sha256', $mediaSeed), 0, 8));
 

@@ -94,11 +94,30 @@ The mark is one SVG geometry: a concave four-point spark, one ribbon orbit
 and one ember dot on a 360-unit artboard. Do not redraw it per placement.
 Badge assets are generated with outlined text and fixed geometry; edit the SVG source only with the same proportions.
 
+### Badge PNGs
+
+PNG badges are rasterised from the SVGs at 3x the artboard (476×132 lockup,
+750×192 statements, 720×720 seal/verified, 192×192 icon). Never export them
+by screenshotting the page: a failed screenshot still produces a valid PNG,
+but its content is the browser's broken-image placeholder.
+
+```bash
+./tools/render-badges.sh
+```
+
+The script requires `rsvg-convert`, renders every `assets/badges/*.svg`, rebuilds
+`favicon-32.png`, `apple-touch-icon.png`, `icon-192.png` and `icon-512.png`
+from `favicon.svg`, and refreshes the matching PNGs inside the kit ZIP.
+If you change the root icons, also bump the `?v=` in `site.webmanifest` and the
+manifest link in `app/header.php`.
+
 ## Cached media
 
-Badge, brand, kit and social URLs are versioned at render time with
-`?v=<MEDIA_VERSION>` (derived from the artwork and kit mtimes). This bypasses
-long-lived CDN caches without renaming files. CSS and JS use `ASSET_VERSION`.
+Badge, brand, kit and icon URLs are versioned at render time with
+`?v=<MEDIA_VERSION>`. The seed includes the names, mtimes and sizes of every
+file under `assets/badges/`, `assets/brand/` and `assets/kit/`, plus the root
+icons and social cards, so replacing a PNG cannot leave the old URL cached.
+CSS and JS use `ASSET_VERSION`.
 
 ## Cloudflare
 

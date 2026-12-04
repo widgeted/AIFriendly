@@ -74,7 +74,7 @@ $jsonld = [
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="manifest" href="/site.webmanifest?v=6">
+<link rel="manifest" href="/site.webmanifest?v=7">
 <link rel="preload" href="/assets/fonts/ubuntu-400.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/css/site.css?v=<?= e(ASSET_VERSION) ?>">
 <script src="/assets/js/site.js?v=<?= e(ASSET_VERSION) ?>" defer></script>
