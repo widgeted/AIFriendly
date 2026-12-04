@@ -23,7 +23,7 @@ header('Referrer-Policy: no-referrer');
 
 ini_set('session.use_strict_mode', '1');
 ini_set('session.use_only_cookies', '1');
-ini_set('session.gc_maxlifetime', '1800');
+ini_set('session.gc_maxlifetime', '28800');
 session_name('af_admin_console');
 session_save_path(af_data_path('admin/sessions', 0700));
 session_set_cookie_params([
@@ -35,7 +35,7 @@ session_set_cookie_params([
 ]);
 session_start();
 
-if (!empty($_SESSION['auth']) && time() - (int) ($_SESSION['last'] ?? 0) > 1800) {
+if (!empty($_SESSION['auth']) && time() - (int) ($_SESSION['last'] ?? 0) > 28800) {
     $_SESSION = [];
     session_destroy();
     session_start();
@@ -91,13 +91,14 @@ function admin_redirect(string $page = 'inbox', array $params = []): never
 $do = (string) ($_POST['do'] ?? '');
 $flash = admin_flash_take();
 $error = '';
+$authenticated = !empty($_SESSION['auth']);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!admin_csrf_ok()) {
-        http_response_code(400);
-        $error = 'The form expired. Reload and try again.';
-    } elseif ($do === 'login') {
-        if (!empty($_SESSION['auth'])) {
+    if ($do === 'login') {
+        // Login is intentionally not CSRF-gated. The password (and optional
+        // TOTP) is the credential; an expired/stale session must never block a
+        // legitimate sign-in with an unexplained "form expired" page.
+        if ($authenticated) {
             admin_redirect();
         }
         if (!rate_limit('admin-login', 5, 900, true)) {
@@ -122,17 +123,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             admin_audit('login_failed', '', ['user' => $okUser, 'password' => $okPassword, 'totp' => $okTotp]);
             $error = 'Username, password or code is incorrect.';
         }
+    } elseif (!$authenticated) {
+        $error = 'Your session expired. Sign in again.';
+    } elseif (!admin_csrf_ok()) {
+        $error = 'That form expired. Reload the page and try again.';
     } elseif ($do === 'logout') {
-        if (!empty($_SESSION['auth'])) {
-            admin_audit('logout');
-        }
+        admin_audit('logout');
         $_SESSION = [];
         session_destroy();
         header('Location: ' . $ADMIN_PATH);
         exit;
-    } elseif (empty($_SESSION['auth'])) {
-        http_response_code(403);
-        $error = 'Sign in required.';
     } else {
         $id = (string) ($_POST['id'] ?? '');
         try {
@@ -233,8 +233,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 }
-
-$authenticated = !empty($_SESSION['auth']);
 
 if (!$authenticated) {
     $cssV = substr(hash('sha256', (string) @filemtime(dirname(__DIR__) . '/assets/css/admin.css')), 0, 8);

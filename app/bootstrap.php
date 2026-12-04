@@ -49,6 +49,13 @@ $query = (string) ($_SERVER['QUERY_STRING'] ?? '');
 require_once APP_ROOT . '/lib/admin_auth.php';
 $adminConfig = admin_config_load();
 if ($adminConfig && $pathOnly === $adminConfig['admin_path']) {
+    // Canonical trailing slash: the admin session cookie is scoped to this
+    // path. Rendering the login form at /ops-xxx (without the slash) makes the
+    // browser omit the cookie on POST, which used to look like an expired form.
+    if ($originalPath !== $adminConfig['admin_path']) {
+        header('Location: ' . $adminConfig['admin_path'] . ($query !== '' ? '?' . $query : ''), true, 301);
+        exit;
+    }
     require APP_ROOT . '/admin.php';
     exit;
 }

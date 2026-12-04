@@ -50,8 +50,8 @@ small; it is not a substitute for Cloudflare Access.
 
 Console pages: Inbox, Verification queue, Gallery queue, Scan health, Blocklist,
 Security, plus a record detail view. Login uses username + password hash,
-optional TOTP, CSRF tokens, IP-based login rate limiting, a 30-minute session
-and an audit log (`.data/admin/audit.jsonl`). The Security page also changes the
+optional TOTP, CSRF tokens, IP-based login rate limiting, an 8-hour idle
+session and an audit log (`.data/admin/audit.jsonl`). The Security page also changes the
 password and enables/disables 2FA.
 
 Security properties:
