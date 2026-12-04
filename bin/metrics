@@ -1,0 +1,91 @@
+#!/usr/bin/env php
+<?php
+declare(strict_types=1);
+
+require __DIR__ . '/../api/lib.php';
+require __DIR__ . '/../app/lib/store.php';
+require __DIR__ . '/../app/lib/inbox.php';
+require __DIR__ . '/../app/lib/metrics.php';
+
+if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+    fwrite(STDERR, "Run this as the web user, e.g. sudo -u www php bin/metrics ...\n");
+    exit(1);
+}
+umask(0027);
+
+function out(string $s = ''): void
+{
+    fwrite(STDOUT, $s . PHP_EOL);
+}
+
+$args = array_slice($argv, 1);
+$cmd = $args[0] ?? 'aggregate';
+$opts = [];
+for ($i = 1; $i < count($args); $i++) {
+    $arg = $args[$i];
+    if (preg_match('/^--([a-z0-9-]+)(?:=(.*))?$/', $arg, $m)) {
+        if (array_key_exists(2, $m)) {
+            $opts[$m[1]] = $m[2];
+        } elseif (isset($args[$i + 1]) && !str_starts_with($args[$i + 1], '--')) {
+            $opts[$m[1]] = $args[++$i];
+        } else {
+            $opts[$m[1]] = true;
+        }
+    }
+}
+
+try {
+    switch ($cmd) {
+        case 'aggregate':
+            $days = isset($opts['days']) ? max(1, (int) $opts['days']) : 2;
+            for ($i = 0; $i < $days; $i++) {
+                $date = isset($opts['date']) ? (string) $opts['date'] : gmdate('Y-m-d', time() - $i * 86400);
+                $row = metrics_aggregate_day($date);
+                out(sprintf(
+                    '%s  scans=%d ok=%d cache=%d p95=%dms forms=%d spam=%d',
+                    $date,
+                    $row['scans'],
+                    $row['ok'],
+                    $row['cache'],
+                    $row['p95_ms'],
+                    array_sum($row['forms']),
+                    $row['spam']
+                ));
+            }
+            metrics_prune();
+            break;
+
+        case 'summary':
+            $days = isset($opts['days']) ? max(1, (int) $opts['days']) : 14;
+            out(sprintf('%-12s %7s %6s %7s %8s %8s %8s', 'DATE', 'SCANS', 'OK', 'CACHE', 'P95_MS', 'FORMS', 'SPAM'));
+            foreach (metrics_daily($days) as $row) {
+                out(sprintf(
+                    '%-12s %7d %6d %7d %8d %8d %8d',
+                    (string) ($row['d'] ?? ''),
+                    (int) ($row['scans'] ?? 0),
+                    (int) ($row['ok'] ?? 0),
+                    (int) ($row['cache'] ?? 0),
+                    (int) ($row['p95_ms'] ?? 0),
+                    array_sum((array) ($row['forms'] ?? [])),
+                    (int) ($row['spam'] ?? 0)
+                ));
+            }
+            break;
+
+        case 'prune':
+            metrics_prune();
+            out('Pruned raw metrics older than 30 days and daily summaries older than 365 days.');
+            break;
+
+        case 'help':
+        default:
+            out('Usage: bin/metrics <command>');
+            out('  aggregate [--days=N] [--date=YYYY-MM-DD]');
+            out('  summary [--days=14]');
+            out('  prune');
+            break;
+    }
+} catch (Throwable $e) {
+    fwrite(STDERR, 'Error: ' . $e->getMessage() . PHP_EOL);
+    exit(1);
+}

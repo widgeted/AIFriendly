@@ -62,11 +62,14 @@ The vhost must:
 
 See `/www/server/panel/vhost/nginx/aifriendly.fyi.conf`.
 
-## Data
+## Data and operations
 
 - Scan cache: `.data/cache/<sha256>.json`, six hours, no plain-text URLs.
 - Rate limits: `.data/rate/*.json`, hashed IP, short-lived.
-- Forms: `.data/inbox/YYYY-MM.jsonl`.
+- Forms: `.data/inbox/YYYY-MM.jsonl`; moderation status in `status.json`.
+- Encrypted inbox backups: `.data/backups/`.
+- Private console, notifications, CLI, backups and metrics: see
+  [`OPS.md`](OPS.md). The console is disabled until `bin/admin init`.
 
 The site login user cannot list `.data`; use `sudo`, and use `find -delete`
 rather than a shell glob:

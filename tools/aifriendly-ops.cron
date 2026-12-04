@@ -1,0 +1,8 @@
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# Daily privacy-preserving operational metrics (no IPs, URLs or visitor IDs).
+10 0 * * * www cd /www/aifriendly && mkdir -p .data/metrics && /usr/bin/php bin/metrics aggregate --days 2 >> /www/aifriendly/.data/metrics/cron.log 2>&1
+
+# Daily encrypted inbox backup, 30-day rotation. Key: .data/admin/backup.key
+20 3 * * * www cd /www/aifriendly && mkdir -p .data/metrics && /usr/bin/php bin/inbox backup --retain 30 >> /www/aifriendly/.data/metrics/cron.log 2>&1

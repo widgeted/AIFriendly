@@ -1,0 +1,173 @@
+# AI Friendly — operations
+
+This is the private operator layer for forms, moderation, backups and aggregate
+metrics. It is deliberately small: PHP, JSONL/SQLite-free storage, no framework,
+no third-party analytics.
+
+All commands run as the web user:
+
+```bash
+cd /www/aifriendly
+sudo -u www php bin/admin ...
+sudo -u www php bin/inbox ...
+sudo -u www php bin/metrics ...
+```
+
+`/bin/`, `/tools/`, `/app/` and `/.data/` are blocked by nginx.
+
+## 1. Private console
+
+The console lives at a random path stored in `.data/admin/config.json` and is
+not linked from the public site. It is disabled (404) until you initialise it.
+
+```bash
+sudo -u www php bin/admin init
+```
+
+This prompts for a password, creates a TOTP secret and prints:
+
+- the admin URL;
+- the TOTP secret and `otpauth://` URI for an authenticator app.
+
+Store the TOTP recovery secret offline. If the deployment was provisioned with
+`.data/admin/INITIAL-CREDENTIALS.txt` (root `0600`), read it once, add the TOTP
+secret to your authenticator, sign in, then change the password and delete the
+file. It is not part of the site backup.
+
+Then optionally restrict the console to known addresses (in addition to the
+login):
+
+```bash
+sudo -u www php bin/admin allow --add=203.0.113.10
+sudo -u www php bin/admin allow --add=198.51.100.0/24
+sudo -u www php bin/admin allow --list
+sudo -u www php bin/admin allow --remove=203.0.113.10
+```
+
+For a second network layer, put Cloudflare Access in front of the random path,
+or add an nginx `allow`/`deny` block. The application allowlist is deliberately
+small; it is not a substitute for Cloudflare Access.
+
+Console pages: Inbox, Verification queue, Gallery queue, Scan health, Blocklist,
+plus a record detail view. Login uses password hash + TOTP, CSRF tokens,
+IP-based login rate limiting, a 30-minute session and an audit log
+(`.data/admin/audit.jsonl`).
+
+Security properties:
+
+- session cookie is `Secure`, `HttpOnly`, `SameSite=Strict`, scoped to the
+  random console path;
+- no inline scripts or styles (the site CSP still applies);
+- logout is POST + CSRF;
+- destructive purge requires an explicit confirmation checkbox;
+- the public site never sets a cookie.
+
+If you forget the password or TOTP secret:
+
+```bash
+sudo -u www php bin/admin passwd
+sudo -u www php bin/admin totp --secret
+```
+
+## 2. Notifications
+
+Configure one or both channels:
+
+```bash
+sudo -u www php bin/admin notify --email=ops@example.com
+sudo -u www php bin/admin notify --webhook=https://example.com/aifriendly-hook
+sudo -u www php bin/admin notify --clear
+sudo -u www php bin/admin test-notify
+```
+
+Webhook payloads are JSON (`form.submitted`) signed with
+`X-AI-Friendly-Signature: sha256=<hmac>` using the secret in the admin config.
+Only HTTPS is accepted, with a loopback HTTP exception for a local test receiver.
+Email uses PHP `mail()`; it needs a working MTA. If neither channel is
+configured, submissions are still stored and a local line is written to
+`.data/admin/notifications.log` (no message body).
+
+Notifications never block a form response: failures are logged and the
+submission remains in the inbox.
+
+## 3. Inbox CLI
+
+```bash
+bin/inbox list [--type=contact|verify|gallery] [--status=new] [--spam] [--limit=50]
+bin/inbox show <full-id>
+bin/inbox status <full-id> reviewing --note="..."   # new|reviewing|accepted|rejected|spam|archived|deleted
+bin/inbox export --format=json|csv [--status=...] [--output=/path/file]
+bin/inbox delete <full-id>                            # mark deleted
+bin/inbox delete <full-id> --purge --yes              # permanent removal
+bin/inbox reindex --yes                               # add ids/spam metadata to legacy records
+bin/inbox stats
+```
+
+Spam is **marked, never discarded**. Scores use keywords (including
+multilingual price/SEO terms), link count, language mismatch, disposable
+domains, blocklist matches and repeated email/name/IP/message patterns. The
+record keeps `spam_score` and `spam_reasons`; high scores move to the Spam view
+and out of the normal queues. Review and correct false positives in the console.
+
+## 4. Encrypted backups
+
+```bash
+bin/inbox backup --retain=30
+bin/inbox backup --retain=30 --dest=/mnt/offsite/aifriendly-inbox
+bin/inbox restore /path/inbox-YYYYmmdd-HHmmss.enc --output=/path/restore.json
+```
+
+- Backups contain inbox records plus moderation status, gzipped and encrypted
+  with AES-256-GCM.
+- Key: `.data/admin/backup.key` (0600). **Back the key up separately, offline.**
+  Without it the backups cannot be restored.
+- Default destination: `.data/backups/` (0700). Files are 0600.
+- Retention: encrypted files older than the `--retain` window are removed.
+  The daily cron uses 30 days.
+- `restore` writes a JSON bundle; it does not overwrite live data automatically.
+- A deleted record can remain inside encrypted backups until the retention
+  window expires. Say this when answering deletion requests.
+
+## 5. Aggregate metrics
+
+```bash
+bin/metrics aggregate [--days=2] [--date=YYYY-MM-DD]
+bin/metrics summary [--days=14]
+bin/metrics prune
+```
+
+Daily metrics are in `.data/metrics/daily/YYYY-MM-DD.json`:
+
+- scan count, success/error, cache hits, p95/avg latency;
+- form counts by type and spam count;
+- top 20 404 paths.
+
+Raw scan events store only timestamp, duration, success and cache-hit flags.
+404 events store a sanitized path with the query string removed. No IP
+addresses, user agents, cookies, referrer data or scanned URLs are stored.
+There is no visitor tracking.
+
+Cron source is `tools/aifriendly-ops.cron` (installed at `/etc/cron.d/aifriendly-ops`):
+
+- 00:10 — aggregate the previous day, prune raw data;
+- 03:20 — encrypted inbox backup with 30-day rotation.
+
+Install or refresh it with:
+
+```bash
+sudo cp tools/aifriendly-ops.cron /etc/cron.d/aifriendly-ops
+sudo chmod 0644 /etc/cron.d/aifriendly-ops
+```
+
+## 6. Data retention and deletion
+
+- Inbox: kept while a conversation/review is active, up to 24 months.
+- Status/notes: same as the record.
+- Encrypted backups: 30 days by default.
+- Raw scan/404 events: 30 days; daily summaries: 365 days.
+- Audit log: operator actions only; rotate manually if it grows.
+- Delete a submission with `bin/inbox delete <id> --purge --yes`; the console
+  has the same action behind a confirmation checkbox.
+
+Do not put the backup key, admin config or `.data/` into git, the website backup
+archive, or a public bucket.

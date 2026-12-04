@@ -40,8 +40,8 @@ return [
             'desc' => 'The AI Friendly Mark License v1.0: free for personal and commercial use, no attribution, no alteration, no fake verification.',
         ],
         'privacy' => [
-            'title' => 'Privacy — no analytics, no cookies, no trackers',
-            'desc' => 'How AI Friendly handles data: no analytics, no cookies, no third-party requests, a hashed scan cache, and forms stored only to reply.',
+            'title' => 'Privacy — no analytics, no visitor cookies, no trackers',
+            'desc' => 'How AI Friendly handles data: no analytics, no visitor cookies, no third-party requests, a hashed scan cache, and forms stored only to reply.',
         ],
         'terms' => [
             'title' => 'Terms of use — AI Friendly',
@@ -640,7 +640,7 @@ return [
                 'Domain: <a href="https://aifriendly.fyi/">aifriendly.fyi</a>',
             ],
             'colophon_title' => 'Colophon',
-            'colophon' => 'Set in Inter (SIL Open Font License); Chinese text uses the reader’s system CJK font. Built with hand-written HTML, CSS, vanilla JavaScript and a small amount of PHP. No frameworks, no third-party scripts, no cookies.',
+            'colophon' => 'Set in Inter (SIL Open Font License); Chinese text uses the reader’s system CJK font. Built with hand-written HTML, CSS, vanilla JavaScript and a small amount of PHP. No frameworks, no third-party scripts, and no cookies on the public site.',
         ],
         'cta' => [
             'eyebrow' => 'The mark is yours',

@@ -1,0 +1,218 @@
+#!/usr/bin/env php
+<?php
+declare(strict_types=1);
+
+require __DIR__ . '/../api/lib.php';
+require __DIR__ . '/../app/lib/store.php';
+require __DIR__ . '/../app/lib/inbox.php';
+require __DIR__ . '/../app/lib/admin_auth.php';
+
+if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+    fwrite(STDERR, "Run this as the web user, e.g. sudo -u www php bin/inbox ...\n");
+    exit(1);
+}
+umask(0027);
+
+function out(string $s = ''): void
+{
+    fwrite(STDOUT, $s . PHP_EOL);
+}
+
+function short(string $s, int $len): string
+{
+    $s = preg_replace('/\s+/', ' ', trim($s)) ?? '';
+    return mb_strlen($s) <= $len ? $s : mb_strimwidth($s, 0, $len - 1, '…');
+}
+
+function statuses(): array
+{
+    return inbox_status_all();
+}
+
+function filtered(array $opts): array
+{
+    $records = inbox_read_all();
+    $allStatus = statuses();
+    $type = isset($opts['type']) ? (string) $opts['type'] : '';
+    $status = isset($opts['status']) ? (string) $opts['status'] : '';
+    $spam = isset($opts['spam']);
+    $out = [];
+    foreach ($records as $row) {
+        $st = (string) ($allStatus[$row['id']]['status'] ?? 'new');
+        if ($type !== '' && (string) ($row['type'] ?? '') !== $type) {
+            continue;
+        }
+        if ($status !== '' && $st !== $status) {
+            continue;
+        }
+        if ($spam && empty($row['spam'])) {
+            continue;
+        }
+        $row['status'] = $st;
+        $out[] = $row;
+    }
+    $limit = isset($opts['limit']) ? max(1, (int) $opts['limit']) : 0;
+    return $limit > 0 ? array_slice($out, 0, $limit) : $out;
+}
+
+$args = array_slice($argv, 1);
+$cmd = $args[0] ?? 'list';
+$opts = [];
+$positional = [];
+for ($i = 1; $i < count($args); $i++) {
+    $arg = $args[$i];
+    if (preg_match('/^--([a-z0-9-]+)(?:=(.*))?$/', $arg, $m)) {
+        if (array_key_exists(2, $m)) {
+            $opts[$m[1]] = $m[2];
+        } elseif (isset($args[$i + 1]) && !str_starts_with($args[$i + 1], '--')) {
+            $opts[$m[1]] = $args[++$i];
+        } else {
+            $opts[$m[1]] = true;
+        }
+    } else {
+        $positional[] = $arg;
+    }
+}
+
+try {
+    switch ($cmd) {
+        case 'list':
+            $rows = filtered($opts);
+            out(sprintf('%-10s %-19s %-8s %-10s %-6s %-22s %s', 'ID', 'CREATED', 'TYPE', 'STATUS', 'SPAM', 'FROM', 'SUBJECT'));
+            foreach ($rows as $row) {
+                out(sprintf(
+                    '%-10s %-19s %-8s %-10s %-6s %-22s %s',
+                    substr((string) $row['id'], 0, 8),
+                    substr((string) ($row['created_at'] ?? ''), 0, 19),
+                    short((string) ($row['type'] ?? ''), 8),
+                    short((string) ($row['status'] ?? 'new'), 10),
+                    !empty($row['spam']) ? (string) ($row['spam_score'] ?? '?') : '-',
+                    short((string) ($row['name'] ?? '') . ' <' . (string) ($row['email'] ?? '') . '>', 22),
+                    short((string) ($row['subject'] ?? $row['message'] ?? ''), 60)
+                ));
+            }
+            out(count($rows) . ' record(s).');
+            break;
+
+        case 'show':
+            $id = (string) ($positional[0] ?? '');
+            $row = $id !== '' ? inbox_find($id) : null;
+            if (!$row) {
+                throw new RuntimeException('Record not found.');
+            }
+            $row['status'] = inbox_status_get((string) $row['id'])['status'];
+            out(json_encode($row, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+            break;
+
+        case 'status':
+            $id = (string) ($positional[0] ?? '');
+            $status = (string) ($positional[1] ?? '');
+            if ($id === '' || $status === '' || !inbox_find($id)) {
+                throw new RuntimeException('Usage: bin/inbox status <id> <' . implode('|', inbox_statuses()) . '> [--note=...]');
+            }
+            if (!inbox_status_set($id, $status, (string) ($opts['note'] ?? ''), 'cli')) {
+                throw new RuntimeException('Could not update the status.');
+            }
+            admin_audit('cli_status', $id, ['status' => $status]);
+            out('Updated ' . $id . ' → ' . $status);
+            break;
+
+        case 'export':
+            $rows = filtered($opts);
+            $format = strtolower((string) ($opts['format'] ?? 'json'));
+            $body = inbox_export_rows($rows, $format === 'csv' ? 'csv' : 'json');
+            $target = (string) ($opts['output'] ?? '');
+            if ($target !== '') {
+                if (@file_put_contents($target, $body) === false) {
+                    throw new RuntimeException('Cannot write ' . $target);
+                }
+                @chmod($target, 0600);
+                out('Wrote ' . strlen($body) . ' bytes to ' . $target);
+            } else {
+                fwrite(STDOUT, $body);
+            }
+            break;
+
+        case 'delete':
+            $id = (string) ($positional[0] ?? '');
+            if ($id === '' || !inbox_find($id)) {
+                throw new RuntimeException('Record not found.');
+            }
+            $purge = isset($opts['purge']);
+            if ($purge && !isset($opts['yes'])) {
+                throw new RuntimeException('Refusing to purge without --yes. This cannot be undone.');
+            }
+            if (!inbox_delete($id, $purge)) {
+                throw new RuntimeException('Delete failed.');
+            }
+            admin_audit('cli_' . ($purge ? 'purge' : 'delete'), $id);
+            out($purge ? 'Purged ' . $id : 'Marked ' . $id . ' as deleted.');
+            break;
+
+        case 'reindex':
+            if (!isset($opts['yes'])) {
+                throw new RuntimeException('Reindex rewrites the inbox files. Re-run with --yes after a backup.');
+            }
+            $n = inbox_reindex();
+            admin_audit('cli_reindex', '', ['records' => $n]);
+            out('Reindexed ' . $n . ' record(s).');
+            break;
+
+        case 'backup':
+            $retain = isset($opts['retain']) ? max(1, (int) $opts['retain']) : 30;
+            $dest = (string) ($opts['dest'] ?? '');
+            $r = inbox_backup($dest, $retain);
+            admin_audit('cli_backup', '', ['bytes' => $r['bytes'], 'records' => $r['count'], 'retain_days' => $retain]);
+            out('Backup: ' . $r['path']);
+            out('Records: ' . $r['count'] . ' · ' . $r['bytes'] . ' bytes · encrypted with key ' . $r['fingerprint']);
+            out('Retention: ' . $retain . ' days. Store the backup key offline.');
+            break;
+
+        case 'restore':
+            if (count($positional) !== 1) {
+                throw new RuntimeException('Usage: bin/inbox restore <one-backup.enc> [--output=file]');
+            }
+            $path = (string) $positional[0];
+            $data = inbox_restore($path);
+            $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
+            $target = (string) ($opts['output'] ?? '');
+            if ($target !== '') {
+                if (@file_put_contents($target, $json) === false) {
+                    throw new RuntimeException('Cannot write ' . $target);
+                }
+                @chmod($target, 0600);
+                out('Restored payload written to ' . $target . ' (' . count($data['records'] ?? []) . ' records).');
+            } else {
+                fwrite(STDOUT, $json);
+            }
+            break;
+
+        case 'stats':
+            $s = inbox_stats();
+            out('Total: ' . $s['total'] . ' · unread: ' . $s['unread'] . ' · spam: ' . $s['spam']);
+            foreach ($s['by_type'] as $k => $v) {
+                out('  type ' . $k . ': ' . $v);
+            }
+            foreach ($s['by_status'] as $k => $v) {
+                out('  status ' . $k . ': ' . $v);
+            }
+            break;
+
+        case 'help':
+        default:
+            out('Usage: bin/inbox <command>');
+            out('  list [--type=] [--status=] [--spam] [--limit=N]');
+            out('  show <id>');
+            out('  status <id> <new|reviewing|accepted|rejected|spam|archived|deleted> [--note=...]');
+            out('  export [--format=json|csv] [--type=] [--status=] [--output=file]');
+            out('  delete <id> [--purge --yes]');
+            out('  reindex --yes');
+            out('  backup [--retain=30] [--dest=directory]');
+            out('  restore <backup.enc> [--output=file]');
+            out('  stats');
+            break;
+    }
+} catch (Throwable $e) {
+    fwrite(STDERR, 'Error: ' . $e->getMessage() . PHP_EOL);
+    exit(1);
+}

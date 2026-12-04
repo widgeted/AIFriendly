@@ -34,6 +34,9 @@ function fail(int $status, string $message): void
 /** True when $ip falls inside $cidr (IPv4 and IPv6). */
 function cidr_match(string $ip, string $cidr): bool
 {
+    if (!str_contains($cidr, '/')) {
+        return false;
+    }
     [$subnet, $bits] = explode('/', $cidr, 2) + ['', ''];
     $ipB = @inet_pton($ip);
     $netB = @inet_pton($subnet);

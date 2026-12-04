@@ -41,7 +41,7 @@ return [
         ],
         'privacy' => [
             'title' => '隐私 — 无统计、无 Cookie、无追踪',
-            'desc' => 'AI Friendly 如何处理数据：没有统计、没有 Cookie、没有第三方请求；扫描缓存只存哈希，表单只用于回复。',
+            'desc' => 'AI Friendly 如何处理数据：没有统计、没有访客 Cookie、没有第三方请求；扫描缓存只存哈希，表单只用于回复。',
         ],
         'terms' => [
             'title' => '使用条款 — AI Friendly',
@@ -640,7 +640,7 @@ return [
                 '域名：<a href="https://aifriendly.fyi/">aifriendly.fyi</a>',
             ],
             'colophon_title' => '制作说明',
-            'colophon' => '英文使用 Inter（SIL Open Font License）；中文使用读者系统的 CJK 字体。使用手写 HTML、CSS、原生 JavaScript 和少量 PHP 构建。没有框架、没有第三方脚本、没有 Cookie。',
+            'colophon' => '英文使用 Inter（SIL Open Font License）；中文使用读者系统的 CJK 字体。使用手写 HTML、CSS、原生 JavaScript 和少量 PHP 构建。没有框架、没有第三方脚本，公开页面不设置 Cookie。',
         ],
         'cta' => [
             'eyebrow' => '标志属于你',

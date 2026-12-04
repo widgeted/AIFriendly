@@ -1,0 +1,217 @@
+#!/usr/bin/env php
+<?php
+declare(strict_types=1);
+
+require __DIR__ . '/../api/lib.php';
+require __DIR__ . '/../app/lib/store.php';
+require __DIR__ . '/../app/lib/inbox.php';
+require __DIR__ . '/../app/lib/admin_auth.php';
+require __DIR__ . '/../app/lib/notify.php';
+
+if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+    fwrite(STDERR, "Run this as the web user, e.g. sudo -u www php bin/admin ...\n");
+    exit(1);
+}
+umask(0027);
+
+function out(string $s = ''): void
+{
+    fwrite(STDOUT, $s . PHP_EOL);
+}
+
+function hidden(string $label, string $envKey): string
+{
+    $env = getenv($envKey);
+    if (is_string($env) && $env !== '') {
+        return $env;
+    }
+    echo $label;
+    $hidden = function_exists('stream_isatty') && stream_isatty(STDIN);
+    if ($hidden && function_exists('shell_exec')) {
+        @shell_exec('stty -echo');
+    }
+    $value = fgets(STDIN);
+    if ($hidden && function_exists('shell_exec')) {
+        @shell_exec('stty echo');
+        echo PHP_EOL;
+    }
+    return trim((string) $value);
+}
+
+$args = array_slice($argv, 1);
+$cmd = $args[0] ?? 'help';
+$opts = [];
+for ($i = 1; $i < count($args); $i++) {
+    $arg = $args[$i];
+    if (preg_match('/^--([a-z0-9-]+)(?:=(.*))?$/', $arg, $m)) {
+        if (array_key_exists(2, $m)) {
+            $opts[$m[1]] = $m[2];
+        } elseif (isset($args[$i + 1]) && !str_starts_with($args[$i + 1], '--')) {
+            $opts[$m[1]] = $args[++$i];
+        } else {
+            $opts[$m[1]] = true;
+        }
+    }
+}
+
+try {
+    switch ($cmd) {
+        case 'init':
+            $existing = admin_config_load();
+            if ($existing && !isset($opts['force'])) {
+                throw new RuntimeException('Admin config already exists. Use --force to replace it.');
+            }
+            $pw = hidden('New admin password: ', 'ADMIN_PASSWORD');
+            $again = hidden('Repeat password: ', 'ADMIN_PASSWORD');
+            if ($pw !== $again) {
+                throw new RuntimeException('Passwords do not match.');
+            }
+            if (strlen($pw) < 12) {
+                throw new RuntimeException('Use at least 12 characters.');
+            }
+            $secret = getenv('ADMIN_TOTP_SECRET') ?: admin_base32_encode(random_bytes(20));
+            $cfg = [
+                'admin_path' => admin_generate_path(),
+                'password_hash' => password_hash($pw, PASSWORD_DEFAULT),
+                'totp_secret' => strtoupper($secret),
+                'webhook_secret' => bin2hex(random_bytes(24)),
+                'notify_email' => '',
+                'notify_webhook' => '',
+                'allow_ips' => [],
+                'created_at' => gmdate('c'),
+            ];
+            if (!admin_config_save($cfg)) {
+                throw new RuntimeException('Cannot write .data/admin/config.json.');
+            }
+            admin_clear_sessions();
+            @unlink(af_data_path('admin', 0700) . '/INITIAL-CREDENTIALS.txt');
+            admin_audit('cli_init');
+            out('Admin console: https://aifriendly.fyi' . $cfg['admin_path']);
+            out('TOTP secret:   ' . $cfg['totp_secret']);
+            out('TOTP URI:      ' . admin_totp_uri($cfg['totp_secret'], 'AI Friendly admin'));
+            out('');
+            out('Add the secret to your authenticator now. It is stored only in .data/admin/config.json (0600).');
+            out('Next: bin/admin notify --email=you@example.com --webhook=https://example.com/hook');
+            break;
+
+        case 'path':
+            $cfg = admin_config_load();
+            if (!$cfg) {
+                throw new RuntimeException('Admin is not initialised.');
+            }
+            out('https://aifriendly.fyi' . $cfg['admin_path']);
+            break;
+
+        case 'passwd':
+            $cfg = admin_config_load();
+            if (!$cfg) {
+                throw new RuntimeException('Admin is not initialised.');
+            }
+            $pw = hidden('New password: ', 'ADMIN_PASSWORD');
+            $again = hidden('Repeat password: ', 'ADMIN_PASSWORD');
+            if ($pw !== $again || strlen($pw) < 12) {
+                throw new RuntimeException('Passwords must match and be at least 12 characters.');
+            }
+            $cfg['password_hash'] = password_hash($pw, PASSWORD_DEFAULT);
+            if (!admin_config_save($cfg)) {
+                throw new RuntimeException('Cannot save the admin config.');
+            }
+            admin_clear_sessions();
+            @unlink(af_data_path('admin', 0700) . '/INITIAL-CREDENTIALS.txt');
+            admin_audit('cli_passwd');
+            out('Password updated. Existing sessions are not revoked by this command; log out or wait for the 30-minute timeout.');
+            break;
+
+        case 'totp':
+            $cfg = admin_config_load();
+            if (!$cfg) {
+                throw new RuntimeException('Admin is not initialised.');
+            }
+            out('Current code: ' . admin_totp_code($cfg['totp_secret']));
+            out('URI:          ' . admin_totp_uri($cfg['totp_secret'], 'AI Friendly admin'));
+            if (isset($opts['secret'])) {
+                out('Secret:       ' . $cfg['totp_secret']);
+            }
+            break;
+
+        case 'notify':
+            $email = array_key_exists('email', $opts) ? (string) $opts['email'] : null;
+            $webhook = array_key_exists('webhook', $opts) ? (string) $opts['webhook'] : null;
+            if (isset($opts['clear'])) {
+                $email = '';
+                $webhook = '';
+            }
+            if ($email === null && $webhook === null) {
+                throw new RuntimeException('Use --email=... and/or --webhook=https://... (or --clear).');
+            }
+            $cfg = admin_notify_set($email, $webhook);
+            admin_audit('cli_notify', '', ['email' => $cfg['notify_email'] !== '', 'webhook' => $cfg['notify_webhook'] !== '']);
+            out('Notification email: ' . ($cfg['notify_email'] !== '' ? $cfg['notify_email'] : '(off)'));
+            out('Notification hook:  ' . ($cfg['notify_webhook'] !== '' ? $cfg['notify_webhook'] : '(off)'));
+            break;
+
+        case 'allow':
+            $cfg = admin_config_load();
+            if (!$cfg) {
+                throw new RuntimeException('Admin is not initialised.');
+            }
+            if (isset($opts['list'])) {
+                out($cfg['allow_ips'] ? implode(PHP_EOL, $cfg['allow_ips']) : '(no IP allowlist; any IP may reach the login page)');
+                break;
+            }
+            if (isset($opts['add'])) {
+                $ip = trim((string) $opts['add']);
+                if ($ip === '') {
+                    throw new RuntimeException('Empty address.');
+                }
+                $cfg['allow_ips'][] = $ip;
+                $cfg['allow_ips'] = array_values(array_unique($cfg['allow_ips']));
+            } elseif (isset($opts['remove'])) {
+                $ip = trim((string) $opts['remove']);
+                $cfg['allow_ips'] = array_values(array_filter($cfg['allow_ips'], static fn($v): bool => $v !== $ip));
+            } else {
+                throw new RuntimeException('Use --add=IP/CIDR, --remove=IP/CIDR or --list.');
+            }
+            if (!admin_config_save($cfg)) {
+                throw new RuntimeException('Cannot save the admin config.');
+            }
+            admin_audit('cli_allowlist', '', ['allow_ips' => $cfg['allow_ips']]);
+            out('Allowlist: ' . ($cfg['allow_ips'] ? implode(', ', $cfg['allow_ips']) : '(off)'));
+            break;
+
+        case 'test-notify':
+            $test = [
+                'id' => 'test-' . bin2hex(random_bytes(4)),
+                'created_at' => gmdate('c'),
+                'type' => 'contact',
+                'lang' => 'en',
+                'name' => 'AI Friendly test',
+                'email' => 'test@example.com',
+                'subject' => 'Notification test',
+                'url' => '',
+                'message' => 'This is a private notification test.',
+                'evidence' => '',
+                'spam_score' => 0,
+                'spam' => false,
+                'spam_reasons' => [],
+            ];
+            notify_new_record($test);
+            out('Test notification dispatched. Check the operator channel and .data/admin/notifications.log.');
+            break;
+
+        case 'help':
+        default:
+            out('Usage: bin/admin <command>');
+            out('  init [--force]                  create config, admin path and TOTP secret');
+            out('  path                            print the admin URL');
+            out('  passwd                          change the password');
+            out('  totp [--secret]                 show the current TOTP code / URI');
+            out('  notify --email=... --webhook=...  configure private notifications');
+            out('  allow --add=IP/CIDR | --remove=... | --list');
+            out('  test-notify                     send a test notification');
+            break;
+    }
+} catch (Throwable $e) {
+    fwrite(STDERR, 'Error: ' . $e->getMessage() . PHP_EOL);
+    exit(1);
+}

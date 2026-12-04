@@ -2,6 +2,8 @@
 declare(strict_types=1);
 
 require __DIR__ . '/lib.php';
+require __DIR__ . '/../app/lib/inbox.php';
+require __DIR__ . '/../app/lib/notify.php';
 
 $lang = (($_POST['lang'] ?? 'en') === 'zh') ? 'zh' : 'en';
 $msg = [
@@ -127,8 +129,10 @@ if ($type === 'gallery' && ($url === '' || $message === '')) {
 }
 
 $record = [
+    'id' => bin2hex(random_bytes(8)),
     'created_at' => gmdate('c'),
     'type' => $type,
+    'lang' => $lang,
     'name' => $name,
     'email' => $email,
     'subject' => $subject,
@@ -139,19 +143,25 @@ $record = [
     'ua' => mb_substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 240),
 ];
 
-$dir = data_path('inbox');
-$file = $dir . '/' . gmdate('Y-m') . '.jsonl';
-$line = json_encode($record, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n";
-$fp = @fopen($file, 'ab');
-if (!$fp) {
+$spam = spam_assess($record, inbox_recent(30, $record['id']));
+$record['spam_score'] = $spam['score'];
+$record['spam_reasons'] = $spam['reasons'];
+$record['spam'] = $spam['is_spam'];
+
+try {
+    $record = inbox_append($record);
+} catch (Throwable $e) {
+    error_log('inbox append failed: ' . $e->getMessage());
     form_fail(500, $m['store']);
 }
-flock($fp, LOCK_EX);
-fwrite($fp, $line);
-fflush($fp);
-flock($fp, LOCK_UN);
-fclose($fp);
-@chmod($file, 0640);
+if (!empty($record['spam'])) {
+    inbox_status_set((string) $record['id'], 'spam', 'Auto-marked by the spam filter.', 'filter');
+}
+try {
+    notify_new_record($record);
+} catch (Throwable $e) {
+    error_log('notification failed: ' . $e->getMessage());
+}
 
 $messages = [
     'contact' => $m['thanks'],

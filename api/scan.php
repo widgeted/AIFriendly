@@ -2,25 +2,52 @@
 declare(strict_types=1);
 
 require __DIR__ . '/lib.php';
+require __DIR__ . '/../app/lib/metrics.php';
 
+$scanStart = microtime(true);
+$scanLogged = false;
+
+function scan_done(bool $ok, bool $cache = false): void
+{
+    global $scanStart, $scanLogged;
+    if ($scanLogged) {
+        return;
+    }
+    $scanLogged = true;
+    metrics_scan_log($scanStart, $ok, $cache);
+}
+
+function scan_fail(int $status, string $message): void
+{
+    scan_done(false);
+    fail($status, $message);
+}
+
+register_shutdown_function(static function (): void {
+    global $scanStart, $scanLogged;
+    if (!$scanLogged) {
+        $scanLogged = true;
+        metrics_scan_log($scanStart, false, false);
+    }
+});
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
     header('Allow: GET');
-    fail(405, 'Use GET.');
+    scan_fail(405, 'Use GET.');
 }
 
 set_time_limit(30);
 if (!rate_limit('scan', SCAN_LIMIT)) {
     header('Retry-After: 600');
-    fail(429, 'Too many scans from this connection. Try again in a little while.');
+    scan_fail(429, 'Too many scans from this connection. Try again in a little while.');
 }
 
 $uiLang = (($_GET['lang'] ?? 'en') === 'zh') ? 'zh' : 'en';
 $raw = trim((string) ($_GET['url'] ?? ''));
 if ($raw === '') {
-    fail(400, 'Add a URL to scan.');
+    scan_fail(400, 'Add a URL to scan.');
 }
 if (preg_match('#^[a-z][a-z0-9+.-]*://#i', $raw) && !preg_match('#^https?://#i', $raw)) {
-    fail(400, 'Only http and https URLs can be scanned.');
+    scan_fail(400, 'Only http and https URLs can be scanned.');
 }
 if (!preg_match('#^https?://#i', $raw)) {
     $raw = 'https://' . $raw;
@@ -29,7 +56,7 @@ if (!preg_match('#^https?://#i', $raw)) {
 try {
     $info = validate_url($raw);
 } catch (Throwable $e) {
-    fail(400, $e->getMessage());
+    scan_fail(400, $e->getMessage());
 }
 
 $key = hash('sha256', $info['url'] . '|' . $uiLang);
@@ -41,25 +68,26 @@ if (is_file($cacheFile) && (time() - filemtime($cacheFile)) < CACHE_TTL) {
         $cached['url'] = $info['url'];
         $cached['final_url'] = $info['url'];
         $cached['cached'] = true;
+        scan_done(true, true);
         json_out(200, $cached);
     }
 }
 
 $page = http_get($info['url'], 7, 3, MAX_BODY);
 if ($page['status'] === 0) {
-    fail(422, 'We could not reach that site. Check the address and try again.');
+    scan_fail(422, 'We could not reach that site. Check the address and try again.');
 }
 if ($page['status'] >= 400) {
-    fail(422, 'The site returned HTTP ' . $page['status'] . '. The scanner only reads public pages.');
+    scan_fail(422, 'The site returned HTTP ' . $page['status'] . '. The scanner only reads public pages.');
 }
 $html = $page['body'];
 $finalUrl = $page['url'];
 $ctype = strtolower($page['headers']['content-type'] ?? '');
 if ($ctype !== '' && !str_contains($ctype, 'html') && !str_contains($ctype, 'text/plain')) {
-    fail(422, 'That URL did not return an HTML page.');
+    scan_fail(422, 'That URL did not return an HTML page.');
 }
 if (strlen(trim($html)) < 120) {
-    fail(422, 'The page returned too little HTML to scan.');
+    scan_fail(422, 'The page returned too little HTML to scan.');
 }
 
 $dom = new DOMDocument();
@@ -500,4 +528,5 @@ if (random_int(1, 100) === 1) {
     }
 }
 
+scan_done(true, false);
 json_out(200, $result);

@@ -43,6 +43,16 @@ if ($pathOnly !== '/') {
 }
 $query = (string) ($_SERVER['QUERY_STRING'] ?? '');
 
+// The private operator console lives at a random path stored outside the
+// webroot. It is never linked from the public site; its own login + TOTP is
+// the second gate. If no config exists the path simply 404s.
+require_once APP_ROOT . '/lib/admin_auth.php';
+$adminConfig = admin_config_load();
+if ($adminConfig && $pathOnly === $adminConfig['admin_path']) {
+    require APP_ROOT . '/admin.php';
+    exit;
+}
+
 if ($originalPath === '/index.php') {
     header('Location: /' . ($query !== '' ? '?' . $query : ''), true, 301);
     exit;
@@ -69,6 +79,8 @@ if ($pathOnly === '/zh/' || str_starts_with($pathOnly, '/zh/')) {
 $slug = $path === '/' ? 'home' : trim($path, '/');
 if (!array_key_exists($slug, ROUTES)) {
     http_response_code(404);
+    require_once APP_ROOT . '/lib/metrics.php';
+    metrics_404_log($pathOnly);
     $slug = '404';
 }
 $page = $slug;
