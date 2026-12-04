@@ -40,6 +40,7 @@ function hidden(string $label, string $envKey): string
 
 $args = array_slice($argv, 1);
 $cmd = $args[0] ?? 'help';
+$sub = $args[1] ?? '';
 $opts = [];
 for ($i = 1; $i < count($args); $i++) {
     $arg = $args[$i];
@@ -72,8 +73,10 @@ try {
             $secret = getenv('ADMIN_TOTP_SECRET') ?: admin_base32_encode(random_bytes(20));
             $cfg = [
                 'admin_path' => admin_generate_path(),
+                'username' => 'admin',
                 'password_hash' => password_hash($pw, PASSWORD_DEFAULT),
                 'totp_secret' => strtoupper($secret),
+                'totp_enabled' => false,
                 'webhook_secret' => bin2hex(random_bytes(24)),
                 'notify_email' => '',
                 'notify_webhook' => '',
@@ -85,12 +88,16 @@ try {
             }
             admin_clear_sessions();
             @unlink(af_data_path('admin', 0700) . '/INITIAL-CREDENTIALS.txt');
+            admin_generate_qr_png($cfg['totp_secret'], $cfg['username']);
             admin_audit('cli_init');
             out('Admin console: https://aifriendly.fyi' . $cfg['admin_path']);
+            out('Username:      ' . $cfg['username']);
+            out('2FA:           optional (off by default; enable in Security after login)');
+            out('QR image:      ' . admin_qr_file());
             out('TOTP secret:   ' . $cfg['totp_secret']);
-            out('TOTP URI:      ' . admin_totp_uri($cfg['totp_secret'], 'AI Friendly admin'));
+            out('TOTP URI:      ' . admin_qr_uri($cfg['totp_secret'], $cfg['username']));
             out('');
-            out('Add the secret to your authenticator now. It is stored only in .data/admin/config.json (0600).');
+            out('Sign in with username + password. 2FA can be enabled later on the Security page.');
             out('Next: bin/admin notify --email=you@example.com --webhook=https://example.com/hook');
             break;
 
@@ -100,6 +107,36 @@ try {
                 throw new RuntimeException('Admin is not initialised.');
             }
             out('https://aifriendly.fyi' . $cfg['admin_path']);
+            out('Security page: https://aifriendly.fyi' . $cfg['admin_path'] . '?page=security');
+            break;
+
+        case 'qr':
+            $cfg = admin_config_load();
+            if (!$cfg) {
+                throw new RuntimeException('Admin is not initialised.');
+            }
+            if (!admin_generate_qr_png((string) $cfg['totp_secret'], (string) $cfg['username'])) {
+                throw new RuntimeException('Cannot generate the QR image. Is qrencode installed?');
+            }
+            out('QR image: ' . admin_qr_file());
+            out('Security page: https://aifriendly.fyi' . $cfg['admin_path'] . '?page=security');
+            out('Open the Security page after signing in to scan it.');
+            break;
+
+        case 'twofa':
+            $cfg = admin_config_load();
+            if (!$cfg) {
+                throw new RuntimeException('Admin is not initialised.');
+            }
+            if ($sub !== 'off') {
+                throw new RuntimeException('Usage: bin/admin twofa off');
+            }
+            $cfg['totp_enabled'] = false;
+            if (!admin_config_save($cfg)) {
+                throw new RuntimeException('Cannot save the admin config.');
+            }
+            admin_audit('cli_2fa_off');
+            out('2FA disabled. Sign in with username + password. Re-enable it on the Security page.');
             break;
 
         case 'passwd':
@@ -206,6 +243,8 @@ try {
             out('  path                            print the admin URL');
             out('  passwd                          change the password');
             out('  totp [--secret]                 show the current TOTP code / URI');
+            out('  qr                              regenerate the authenticator QR image');
+            out('  twofa off                       disable the optional second factor');
             out('  notify --email=... --webhook=...  configure private notifications');
             out('  allow --add=IP/CIDR | --remove=... | --list');
             out('  test-notify                     send a test notification');

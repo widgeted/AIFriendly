@@ -17,6 +17,8 @@ function admin_config_load(): ?array
         return null;
     }
     $cfg['allow_ips'] = is_array($cfg['allow_ips'] ?? null) ? $cfg['allow_ips'] : [];
+    $cfg['username'] = (string) ($cfg['username'] ?? 'admin');
+    $cfg['totp_enabled'] = array_key_exists('totp_enabled', $cfg) ? (bool) $cfg['totp_enabled'] : true;
     return $cfg;
 }
 
@@ -99,6 +101,32 @@ function admin_totp_uri(string $secret, string $label = 'AI Friendly'): string
 {
     return 'otpauth://totp/' . rawurlencode($label) . '?secret=' . rawurlencode($secret)
         . '&issuer=' . rawurlencode('AI Friendly') . '&digits=6&period=30';
+}
+
+function admin_qr_uri(string $secret, string $username = 'admin'): string
+{
+    return admin_totp_uri($secret, 'AI Friendly:' . $username);
+}
+
+function admin_qr_file(): string
+{
+    return af_data_path('admin', 0700) . '/totp-qr.png';
+}
+
+/** Generate the QR once from the stored secret; the web page only reads it. */
+function admin_generate_qr_png(string $secret, string $username = 'admin'): bool
+{
+    $uri = admin_qr_uri($secret, $username);
+    $file = admin_qr_file();
+    $cmd = 'qrencode -o ' . escapeshellarg($file) . ' -s 8 -m 4 -l M ' . escapeshellarg($uri) . ' 2>/dev/null';
+    $out = [];
+    $code = 1;
+    @exec($cmd, $out, $code);
+    if ($code !== 0 || !is_file($file)) {
+        return false;
+    }
+    @chmod($file, 0600);
+    return true;
 }
 
 function admin_ip_allowed(array $cfg): bool

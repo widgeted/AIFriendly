@@ -24,15 +24,15 @@ not linked from the public site. It is disabled (404) until you initialise it.
 sudo -u www php bin/admin init
 ```
 
-This prompts for a password, creates a TOTP secret and prints:
+This creates a random console path, the username `admin`, a password, a TOTP
+secret and `.data/admin/totp-qr.png`. **2FA is off by default**: sign in with
+username + password. The Security page shows the QR image; scan it and enter
+the current 6-digit code to enable 2FA, or leave it off.
 
-- the admin URL;
-- the TOTP secret and `otpauth://` URI for an authenticator app.
-
-Store the TOTP recovery secret offline. If the deployment was provisioned with
-`.data/admin/INITIAL-CREDENTIALS.txt` (root `0600`), read it once, add the TOTP
-secret to your authenticator, sign in, then change the password and delete the
-file. It is not part of the site backup.
+If the deployment was provisioned with `.data/admin/INITIAL-CREDENTIALS.txt`
+(root `0600`), read it once, sign in with the username/password, change the
+password on the Security page, then delete the file. It is not part of the site
+backup.
 
 Then optionally restrict the console to known addresses (in addition to the
 login):
@@ -49,9 +49,10 @@ or add an nginx `allow`/`deny` block. The application allowlist is deliberately
 small; it is not a substitute for Cloudflare Access.
 
 Console pages: Inbox, Verification queue, Gallery queue, Scan health, Blocklist,
-plus a record detail view. Login uses password hash + TOTP, CSRF tokens,
-IP-based login rate limiting, a 30-minute session and an audit log
-(`.data/admin/audit.jsonl`).
+Security, plus a record detail view. Login uses username + password hash,
+optional TOTP, CSRF tokens, IP-based login rate limiting, a 30-minute session
+and an audit log (`.data/admin/audit.jsonl`). The Security page also changes the
+password and enables/disables 2FA.
 
 Security properties:
 
@@ -62,12 +63,17 @@ Security properties:
 - destructive purge requires an explicit confirmation checkbox;
 - the public site never sets a cookie.
 
-If you forget the password or TOTP secret:
+If you forget the password, or need to recover from a lost authenticator:
 
 ```bash
 sudo -u www php bin/admin passwd
+sudo -u www php bin/admin twofa off
 sudo -u www php bin/admin totp --secret
+sudo -u www php bin/admin qr
 ```
+
+`twofa off` and `qr` require shell access as the web user; they are not exposed
+to the browser.
 
 ## 2. Notifications
 

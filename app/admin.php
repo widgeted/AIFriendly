@@ -104,11 +104,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             admin_audit('login_rate_limited');
             $error = 'Too many attempts. Try again in a few minutes.';
         } else {
+            $username = trim((string) ($_POST['username'] ?? ''));
             $password = (string) ($_POST['password'] ?? '');
             $code = (string) ($_POST['totp'] ?? '');
+            $okUser = hash_equals((string) $cfg['username'], $username);
             $okPassword = password_verify($password, (string) $cfg['password_hash']);
-            $okTotp = admin_totp_verify((string) $cfg['totp_secret'], $code);
-            if ($okPassword && $okTotp) {
+            $okTotp = empty($cfg['totp_enabled']) || admin_totp_verify((string) $cfg['totp_secret'], $code);
+            if ($okUser && $okPassword && $okTotp) {
                 session_regenerate_id(true);
                 $_SESSION['auth'] = true;
                 $_SESSION['last'] = time();
@@ -117,8 +119,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 admin_flash('ok', 'Signed in.');
                 admin_redirect();
             }
-            admin_audit('login_failed', '', ['password' => $okPassword, 'totp' => $okTotp]);
-            $error = 'Password or authenticator code is incorrect.';
+            admin_audit('login_failed', '', ['user' => $okUser, 'password' => $okPassword, 'totp' => $okTotp]);
+            $error = 'Username, password or code is incorrect.';
         }
     } elseif ($do === 'logout') {
         if (!empty($_SESSION['auth'])) {
@@ -134,6 +136,55 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $id = (string) ($_POST['id'] ?? '');
         try {
+            if ($do === 'enable2fa') {
+                $code = (string) ($_POST['totp'] ?? '');
+                if (!admin_totp_verify((string) $cfg['totp_secret'], $code)) {
+                    throw new RuntimeException('That authenticator code is not valid. Try the current 6-digit code.');
+                }
+                $cfg['totp_enabled'] = true;
+                if (!admin_config_save($cfg)) {
+                    throw new RuntimeException('Cannot save the security settings.');
+                }
+                admin_audit('2fa_enabled');
+                admin_flash('ok', 'Two-factor authentication is now on.');
+                admin_redirect('security');
+            }
+            if ($do === 'disable2fa') {
+                $password = (string) ($_POST['password'] ?? '');
+                if (!password_verify($password, (string) $cfg['password_hash'])) {
+                    throw new RuntimeException('Password is incorrect.');
+                }
+                $cfg['totp_enabled'] = false;
+                if (!admin_config_save($cfg)) {
+                    throw new RuntimeException('Cannot save the security settings.');
+                }
+                admin_audit('2fa_disabled');
+                admin_flash('ok', 'Two-factor authentication is now off.');
+                admin_redirect('security');
+            }
+            if ($do === 'password') {
+                $current = (string) ($_POST['current'] ?? '');
+                $new = (string) ($_POST['new'] ?? '');
+                $again = (string) ($_POST['again'] ?? '');
+                if (!password_verify($current, (string) $cfg['password_hash'])) {
+                    throw new RuntimeException('Current password is incorrect.');
+                }
+                if ($new !== $again) {
+                    throw new RuntimeException('The new passwords do not match.');
+                }
+                if (strlen($new) < 12) {
+                    throw new RuntimeException('Use at least 12 characters.');
+                }
+                $cfg['password_hash'] = password_hash($new, PASSWORD_DEFAULT);
+                if (!admin_config_save($cfg)) {
+                    throw new RuntimeException('Cannot save the new password.');
+                }
+                session_regenerate_id(true);
+                $_SESSION['csrf'] = bin2hex(random_bytes(32));
+                admin_audit('password_changed');
+                admin_flash('ok', 'Password updated.');
+                admin_redirect('security');
+            }
             if ($do === 'status') {
                 $status = (string) ($_POST['status'] ?? '');
                 $note = (string) ($_POST['note'] ?? '');
@@ -202,14 +253,17 @@ if (!$authenticated) {
 <h1>Sign in</h1>
 <?php if ($flash): ?><p class="admin-flash admin-flash--<?= admin_h($flash['type']) ?>"><?= admin_h($flash['message']) ?></p><?php endif; ?>
 <?php if ($error !== ''): ?><p class="admin-flash admin-flash--error"><?= admin_h($error) ?></p><?php endif; ?>
-<form method="post" class="admin-form" autocomplete="off">
+<form method="post" class="admin-form" autocomplete="on">
 <?= admin_csrf() ?>
 <input type="hidden" name="do" value="login">
+<label>Username<input type="text" name="username" value="<?= admin_h($cfg['username']) ?>" required autocomplete="username"></label>
 <label>Password<input type="password" name="password" required autocomplete="current-password"></label>
+<?php if (!empty($cfg['totp_enabled'])): ?>
 <label>Authenticator code<input type="text" name="totp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code"></label>
+<?php endif; ?>
 <button type="submit" class="admin-btn admin-btn--primary">Sign in</button>
 </form>
-<p class="admin-muted">Operator-only console. Session expires after 30 minutes.</p>
+<p class="admin-muted">2FA is <?= !empty($cfg['totp_enabled']) ? 'on' : 'off' ?> for this account. You can change it after signing in.</p>
 </main>
 </body>
 </html><?php
@@ -224,7 +278,7 @@ foreach ($records as &$record) {
 unset($record);
 
 $page = (string) ($_GET['page'] ?? 'inbox');
-$allowedPages = ['inbox', 'verify', 'gallery', 'scan', 'blocklist', 'record'];
+$allowedPages = ['inbox', 'verify', 'gallery', 'scan', 'blocklist', 'record', 'security'];
 if (!in_array($page, $allowedPages, true)) {
     $page = 'inbox';
 }
@@ -235,6 +289,7 @@ $pageTitle = [
     'scan' => 'Scan health',
     'blocklist' => 'Blocklist',
     'record' => 'Record',
+    'security' => 'Security',
 ][$page];
 
 $typeFilter = (string) ($_GET['type'] ?? '');
@@ -297,6 +352,7 @@ if ($spamOnly) {
 <a href="<?= admin_h(admin_url('gallery')) ?>"<?= $page === 'gallery' ? ' aria-current="page"' : '' ?>>Gallery</a>
 <a href="<?= admin_h(admin_url('scan')) ?>"<?= $page === 'scan' ? ' aria-current="page"' : '' ?>>Scan health</a>
 <a href="<?= admin_h(admin_url('blocklist')) ?>"<?= $page === 'blocklist' ? ' aria-current="page"' : '' ?>>Blocklist</a>
+<a href="<?= admin_h(admin_url('security')) ?>"<?= $page === 'security' ? ' aria-current="page"' : '' ?>>Security</a>
 </nav>
 <form method="post" class="admin-logout">
 <?= admin_csrf() ?>
@@ -450,6 +506,54 @@ foreach (array_slice($topAgg, 0, 20, true) as $p404 => $n404) {
 </tbody>
 </table>
 </div>
+
+<?php elseif ($page === 'security'): ?>
+<h1>Security</h1>
+<p class="admin-lede">Username <strong><?= admin_h($cfg['username']) ?></strong>. Two-factor authentication is <strong><?= !empty($cfg['totp_enabled']) ? 'on' : 'off' ?></strong>.</p>
+<?php
+$qrFile = admin_qr_file();
+$qrB64 = is_file($qrFile) ? base64_encode((string) file_get_contents($qrFile)) : '';
+$qrUri = admin_qr_uri((string) $cfg['totp_secret'], (string) $cfg['username']);
+?>
+<div class="admin-grid">
+<section class="admin-panel">
+<h2>Authenticator app</h2>
+<p>Scan this code with Google Authenticator, 1Password, Authy or any TOTP app. The account label is <code>AI Friendly:<?= admin_h($cfg['username']) ?></code>.</p>
+<?php if ($qrB64 !== ''): ?>
+<div class="admin-qr"><img src="data:image/png;base64,<?= admin_h($qrB64) ?>" width="220" height="220" alt="Authenticator QR code"></div>
+<?php else: ?>
+<p class="admin-flash admin-flash--error">QR image is unavailable. Run <code>bin/admin qr</code>, or enter the secret manually.</p>
+<?php endif; ?>
+<details class="admin-details"><summary>Manual setup key</summary><p><code><?= admin_h($cfg['totp_secret']) ?></code></p><p class="admin-muted">Time-based, 6 digits, 30 seconds. URI: <code><?= admin_h($qrUri) ?></code></p></details>
+<?php if (empty($cfg['totp_enabled'])): ?>
+<form method="post" class="admin-form">
+<?= admin_csrf() ?>
+<input type="hidden" name="do" value="enable2fa">
+<label>Current 6-digit code<input type="text" name="totp" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code"></label>
+<button class="admin-btn admin-btn--primary" type="submit">Enable 2FA</button>
+</form>
+<?php else: ?>
+<form method="post" class="admin-form admin-danger">
+<?= admin_csrf() ?>
+<input type="hidden" name="do" value="disable2fa">
+<label>Password to disable 2FA<input type="password" name="password" required autocomplete="current-password"></label>
+<button class="admin-btn admin-btn--danger" type="submit">Disable 2FA</button>
+</form>
+<?php endif; ?>
+</section>
+<section class="admin-panel">
+<h2>Password</h2>
+<form method="post" class="admin-form">
+<?= admin_csrf() ?>
+<input type="hidden" name="do" value="password">
+<label>Current password<input type="password" name="current" required autocomplete="current-password"></label>
+<label>New password<input type="password" name="new" required minlength="12" autocomplete="new-password"></label>
+<label>Repeat new password<input type="password" name="again" required minlength="12" autocomplete="new-password"></label>
+<button class="admin-btn admin-btn--primary" type="submit">Update password</button>
+</form>
+</section>
+</div>
+<p class="admin-muted">Changing the password signs out other sessions. Disabling 2FA requires the current password.</p>
 
 <?php else: ?>
 <h1><?= admin_h($pageTitle) ?> <span class="admin-count"><?= $total ?></span></h1>
