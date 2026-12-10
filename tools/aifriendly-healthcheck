@@ -1,0 +1,50 @@
+#!/bin/bash
+# AI Friendly local healthcheck. Runs from cron every minute.
+# Restarts PHP-FPM if the site is 502, then nginx if it still fails.
+set -u
+
+URL="https://aifriendly.fyi/"
+LOG="/var/log/aifriendly-health.log"
+SOCK="/run/php/php-cgi-82.sock"
+LOCK="/run/aifriendly-health.lock"
+
+code() {
+  curl -k -sS -o /dev/null -w '%{http_code}' --max-time 10 \
+    --resolve aifriendly.fyi:443:127.0.0.1 "$URL" 2>/dev/null || echo 000
+}
+
+status=$(code)
+[ "$status" = "200" ] && exit 0
+
+# Only restart infrastructure on upstream/edge failures. A 404/500 means the
+# application answered; restarting PHP-FPM would just churn.
+case "$status" in
+  502|503|504|000) ;;
+  *) echo "$(date -Is) non-infrastructure status=$status (no restart)" >>"$LOG"; exit 1 ;;
+esac
+
+exec 9>"$LOCK" || exit 0
+flock -n 9 || exit 0
+
+# Re-check after taking the lock: another run may already have fixed it.
+status=$(code)
+[ "$status" = "200" ] && exit 0
+
+if [ -f "$LOG" ] && [ "$(stat -c%s "$LOG" 2>/dev/null || echo 0)" -gt 1048576 ]; then
+  mv -f "$LOG" "$LOG.1"
+fi
+
+echo "$(date -Is) unhealthy code=$status socket=$([ -S "$SOCK" ] && echo present || echo missing)" >>"$LOG"
+
+systemctl restart php-fpm-82 >>"$LOG" 2>&1
+sleep 3
+status=$(code)
+if [ "$status" != "200" ]; then
+  echo "$(date -Is) still unhealthy code=$status; restarting nginx" >>"$LOG"
+  systemctl restart nginx >>"$LOG" 2>&1
+  sleep 2
+  status=$(code)
+fi
+
+echo "$(date -Is) recovery result code=$status" >>"$LOG"
+exit 0

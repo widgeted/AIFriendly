@@ -165,7 +165,45 @@ sudo cp tools/aifriendly-ops.cron /etc/cron.d/aifriendly-ops
 sudo chmod 0644 /etc/cron.d/aifriendly-ops
 ```
 
-## 6. Data retention and deletion
+## 6. Runtime socket and healthcheck
+
+PHP-FPM 8.2 must listen on `/run/php/php-cgi-82.sock`, **never under `/tmp`**.
+On 2026-12-10 `/tmp/php-cgi-82.sock` was removed by the temporary-directory
+cleaner while the FPM master kept running; nginx returned 502 until FPM was
+restarted. The socket is now in `/run/php` and recreated on boot by:
+
+```text
+/etc/tmpfiles.d/aifriendly-php.conf
+d /run/php 0755 www www -
+```
+
+All active nginx configs point at the `/run` path:
+
+- `aifriendly.fyi.conf`
+- `enable-php-82.conf`
+- `phpfpm_status.conf`
+
+`php-fpm-82` also has a systemd drop-in with `Restart=always` and an
+`After=systemd-tmpfiles-setup.service` dependency.
+
+A root cron job checks the site every minute:
+
+```text
+/etc/cron.d/aifriendly-health
+* * * * * root /usr/local/sbin/aifriendly-healthcheck
+```
+
+The source is `tools/aifriendly-healthcheck` and `tools/aifriendly-health.cron`.
+It retries after `502/503/504/000`, restarts PHP-FPM, then nginx if still down,
+logs to `/var/log/aifriendly-health.log` (rotated at 1 MB), and uses `flock` so
+overlapping runs cannot fight. Tested by deleting the socket: local 502 →
+healthcheck → 200.
+
+For real outage alerting, point an external uptime monitor (UptimeRobot,
+Better Stack, etc.) at `https://aifriendly.fyi/`. The local check can restart
+services; an external monitor tells you when the whole server is unreachable.
+
+## 7. Data retention and deletion
 
 - Inbox: kept while a conversation/review is active, up to 24 months.
 - Status/notes: same as the record.
