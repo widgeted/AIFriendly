@@ -93,8 +93,10 @@ SMOKE=1 bash tests/smoke.sh
 
 `tests/` covers TOTP, URL/SSRF guards, spam scoring, PII scrubbing, encrypted
 backup round-trips, EN/ZH key parity, syntax, deployed routes, blocked paths,
-security headers and API error contracts. Browser/axe checks still require the
-external Playwright pass described in `tests/README.md`.
+security headers and API error contracts. `tests/browser/public.cjs` adds
+Playwright checks for public pages (1440/390 status and overflow), axe WCAG
+A/AA, and English/Chinese scanner results. Admin/form E2E remains a manual
+pre-release pass.
 
 Run axe-core and html-validate against the rendered pages before changing layout.
 Test at 320, 390, 768, 1024 and 1440 px; watch for auto-zoom caused by a child

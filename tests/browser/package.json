@@ -1,0 +1,11 @@
+{
+  "name": "aifriendly-browser-tests",
+  "private": true,
+  "scripts": {
+    "test": "node public.cjs"
+  },
+  "devDependencies": {
+    "axe-core": "^4.14.0",
+    "playwright-core": "^1.65.1"
+  }
+}
