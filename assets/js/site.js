@@ -400,25 +400,28 @@ window.__AF_READY = true;
           const strong = document.createElement('strong');
           strong.textContent = c.label;
           body.appendChild(strong);
-          if (lang === 'zh') {
-            const linkP = document.createElement('p');
-            linkP.className = 'result-link';
-            const link = document.createElement('a');
-            link.href = `/zh/standard/#${c.standard || c.id}`;
-            link.textContent = scanUi.standard_check || 'See this check in the standard';
-            linkP.appendChild(link);
-            body.appendChild(linkP);
-          } else {
+          const detailText = lang === 'zh' ? (c.detail_zh || c.detail || '') : (c.detail || '');
+          const fixText = c.status === 'pass'
+            ? ''
+            : (lang === 'zh' ? (c.fix_zh || c.fix || '') : (c.fix || ''));
+          if (detailText || fixText) {
             const p = document.createElement('p');
-            p.textContent = c.detail || '';
-            if (c.fix) {
+            p.textContent = detailText;
+            if (fixText) {
               const b = document.createElement('b');
               b.textContent = ' ' + (scanUi.fix || 'Fix') + ': ';
               p.appendChild(b);
-              p.appendChild(document.createTextNode(c.fix));
+              p.appendChild(document.createTextNode(fixText));
             }
             body.appendChild(p);
           }
+          const linkP = document.createElement('p');
+          linkP.className = 'result-link';
+          const link = document.createElement('a');
+          link.href = `/${lang === 'zh' ? 'zh/' : ''}standard/#${c.standard || c.id}`;
+          link.textContent = scanUi.standard_check || 'See this check in the standard';
+          linkP.appendChild(link);
+          body.appendChild(linkP);
           const chip = document.createElement('span');
           chip.className = 'chip';
           chip.textContent = c.status === 'pass' ? (scanUi.pass || 'Pass') : c.status === 'warn' ? (scanUi.warn || 'Review') : (scanUi.fail || 'Fix');

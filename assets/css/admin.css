@@ -139,3 +139,5 @@ p { margin: 0 0 1em; }
 .admin-details { margin: 8px 0 18px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: #fffdf8; }
 .admin-details summary { cursor: pointer; font-size: 12px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
 .admin-details p { margin: 10px 0 0; }
+
+.admin-flash--warn { border-left-color: #8a6a43; background: #f6ead8; }

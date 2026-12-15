@@ -206,8 +206,13 @@ services; an external monitor tells you when the whole server is unreachable.
 ## 7. Data retention and deletion
 
 - Inbox: kept while a conversation/review is active, up to 24 months.
+- IP hash + user agent: removed from live records after **30 days** by
+  `bin/inbox scrub --days=30 --yes` in the daily cron. The IP value is a keyed
+  HMAC (`.data/admin/ip.key`, 0600), not a reversible IP hash. The key is not
+  needed to restore inbox content, but losing it resets repeat-IP matching.
 - Status/notes: same as the record.
-- Encrypted backups: 30 days by default.
+- Encrypted backups: 30 days by default (a deleted record may remain in an
+  older encrypted backup until that window expires).
 - Raw scan/404 events: 30 days; daily summaries: 365 days.
 - Audit log: operator actions only; rotate manually if it grows.
 - Delete a submission with `bin/inbox delete <id> --purge --yes`; the console

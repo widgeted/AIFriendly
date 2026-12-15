@@ -179,10 +179,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (!admin_config_save($cfg)) {
                     throw new RuntimeException('Cannot save the new password.');
                 }
+                // Keep this session, invalidate every other operator session.
+                admin_clear_sessions(session_id());
+                @unlink(af_data_path('admin', 0700) . '/INITIAL-CREDENTIALS.txt');
                 session_regenerate_id(true);
                 $_SESSION['csrf'] = bin2hex(random_bytes(32));
                 admin_audit('password_changed');
-                admin_flash('ok', 'Password updated.');
+                admin_flash('ok', 'Password updated. Other sessions were signed out.');
                 admin_redirect('security');
             }
             if ($do === 'status') {
@@ -233,6 +236,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 }
+
+$initialCredsFile = af_data_path('admin', 0700) . '/INITIAL-CREDENTIALS.txt';
+$initialCredsExists = is_file($initialCredsFile);
+$notifyCfg = af_read_json(admin_config_file(), []);
+$notifyMissing = trim((string) ($notifyCfg['notify_email'] ?? '')) === ''
+    && trim((string) ($notifyCfg['notify_webhook'] ?? '')) === '';
 
 if (!$authenticated) {
     $cssV = substr(hash('sha256', (string) @filemtime(dirname(__DIR__) . '/assets/css/admin.css')), 0, 8);
@@ -359,6 +368,8 @@ if ($spamOnly) {
 </form>
 </header>
 <main class="admin-wrap">
+<?php if ($initialCredsExists): ?><p class="admin-flash admin-flash--error">The one-time credentials file still exists. Once you have saved the password in a manager and enabled 2FA if you want it, delete it: <code>sudo rm /www/aifriendly/.data/admin/INITIAL-CREDENTIALS.txt</code></p><?php endif; ?>
+<?php if ($notifyMissing): ?><p class="admin-flash admin-flash--warn">No form notification channel is configured. New submissions are visible here but nobody is alerted outside the console. Set one with <code>sudo -u www php bin/admin notify --email=you@example.com</code> or <code>--webhook=https://…</code>.</p><?php endif; ?>
 <?php if ($flash): ?><p class="admin-flash admin-flash--<?= admin_h($flash['type']) ?>"><?= admin_h($flash['message']) ?></p><?php endif; ?>
 <?php if ($error !== ''): ?><p class="admin-flash admin-flash--error"><?= admin_h($error) ?></p><?php endif; ?>
 
@@ -388,6 +399,7 @@ if (!$record):
 <dt>Name</dt><dd><?= admin_h($record['name'] ?? '') ?></dd>
 <dt>Email</dt><dd><a href="mailto:<?= admin_h($record['email'] ?? '') ?>"><?= admin_h($record['email'] ?? '') ?></a></dd>
 <dt>URL</dt><dd><?= admin_h($record['url'] ?? '') ?></dd>
+<?php if (($record['type'] ?? '') === 'verify'): ?><dt>Level claimed</dt><dd><?= admin_h($record['level'] ?? '—') ?></dd><?php endif; ?>
 <dt>Message</dt><dd class="admin-pre"><?= nl2br(admin_h($record['message'] ?? '')) ?></dd>
 <dt>Evidence</dt><dd class="admin-pre"><?= nl2br(admin_h($record['evidence'] ?? '')) ?></dd>
 <?php if (!empty($record['spam_reasons'])): ?><dt>Spam reasons</dt><dd><?= admin_h(implode(', ', (array) $record['spam_reasons'])) ?></dd><?php endif; ?>

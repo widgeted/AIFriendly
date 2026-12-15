@@ -491,6 +491,7 @@ return [
             ],
         ],
         'privacy' => [
+            'eyebrow' => '03 / Privacy and load',
             'title' => 'Privacy and load',
             'paras' => [
                 'The scanner requests a small number of public URLs with a clear user agent (<code>AIFriendlyBot/0.1</code>), a short timeout and a size limit. Results are cached for six hours under a hash of the URL; we do not keep a plain-text history of scanned addresses. Rate limiting uses a short-lived hash of the requesting IP. Nothing is sold, and there are no third-party scripts on this page.',
@@ -640,7 +641,7 @@ return [
                 'Domain: <a href="https://aifriendly.fyi/">aifriendly.fyi</a>',
             ],
             'colophon_title' => 'Colophon',
-            'colophon' => 'Set in Inter (SIL Open Font License); Chinese text uses the reader’s system CJK font. Built with hand-written HTML, CSS, vanilla JavaScript and a small amount of PHP. No frameworks, no third-party scripts, and no cookies on the public site.',
+            'colophon' => 'Interface set in Ubuntu (Ubuntu Font Licence); brand artwork set in Inter (SIL Open Font License). Chinese text uses the reader’s system CJK font. Built with hand-written HTML, CSS, vanilla JavaScript and a small amount of PHP. No frameworks, no third-party scripts, and no cookies on the public site.',
         ],
         'cta' => [
             'eyebrow' => 'The mark is yours',

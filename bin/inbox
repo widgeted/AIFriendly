@@ -158,6 +158,16 @@ try {
             out('Reindexed ' . $n . ' record(s).');
             break;
 
+        case 'scrub':
+            if (!isset($opts['yes'])) {
+                throw new RuntimeException('Scrub removes IP hashes and user-agent strings from old live records. Re-run with --yes.');
+            }
+            $days = isset($opts['days']) ? max(1, (int) $opts['days']) : 30;
+            $n = inbox_scrub_pii($days);
+            admin_audit('cli_scrub_pii', '', ['records' => $n, 'days' => $days]);
+            out('Scrubbed IP/UA metadata from ' . $n . ' record(s) older than ' . $days . ' days.');
+            break;
+
         case 'backup':
             $retain = isset($opts['retain']) ? max(1, (int) $opts['retain']) : 30;
             $dest = (string) ($opts['dest'] ?? '');
@@ -207,6 +217,7 @@ try {
             out('  export [--format=json|csv] [--type=] [--status=] [--output=file]');
             out('  delete <id> [--purge --yes]');
             out('  reindex --yes');
+            out('  scrub --days=30 --yes');
             out('  backup [--retain=30] [--dest=directory]');
             out('  restore <backup.enc> [--output=file]');
             out('  stats');

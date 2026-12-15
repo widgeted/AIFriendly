@@ -98,7 +98,17 @@ $scanI18n = [
     </div>
     <div class="prose">
       <ul><?php foreach ($s['cannot']['items'] as $item): ?><li><?= links($item) ?></li><?php endforeach; ?></ul>
-      <h2><?= e($s['privacy']['title']) ?></h2>
+    </div>
+  </div>
+</section>
+
+<section class="section section--tint">
+  <div class="wrap two-col">
+    <div>
+      <p class="eyebrow"><span class="spectrum-dot" aria-hidden="true"></span><?= e($s['privacy']['eyebrow']) ?></p>
+      <h2 class="h2"><?= e($s['privacy']['title']) ?></h2>
+    </div>
+    <div class="prose">
       <?php foreach ($s['privacy']['paras'] as $para): ?><p><?= links($para) ?></p><?php endforeach; ?>
     </div>
   </div>

@@ -64,5 +64,6 @@ is in LICENSE.txt and at https://aifriendly.fyi/license/.
 
 The standard text is CC BY 4.0. The starter files are CC0 1.0.
 
-Set in Inter by Rasmus Andersson (SIL Open Font License 1.1). Badge text is
-outlined, so the files render without the font installed.
+Social card and poster artwork use Inter by Rasmus Andersson (SIL Open Font
+License 1.1); the site interface itself uses Ubuntu (Ubuntu Font Licence 1.0).
+Badge text is outlined, so the files render without either font installed.

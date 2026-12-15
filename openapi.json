@@ -2,9 +2,9 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AI Friendly API",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "summary": "Heuristic site scan and contact endpoints for aifriendly.fyi.",
-    "description": "The public API behind the AI Friendly site scanner. The scan is a heuristic of 18 public signals, not a certification. Rate limits apply per client IP: 30 scans per hour and 6 form submissions per hour. Pass lang=zh for Chinese check labels.",
+    "description": "The public API behind the AI Friendly site scanner. The scan is a heuristic of 18 public signals, not a certification. Rate limits apply per client IP: 30 scans per hour and 6 form submissions per hour. Pass lang=zh for Chinese check labels, details and fixes.",
     "termsOfService": "https://aifriendly.fyi/terms/",
     "contact": {
       "name": "AI Friendly",
@@ -190,6 +190,11 @@
                     ],
                     "default": "en",
                     "description": "Language for the response message."
+                  },
+                  "level": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "description": "Claimed level for type=verify."
                   }
                 }
               }
@@ -249,6 +254,11 @@
                     ],
                     "default": "en",
                     "description": "Language for the response message."
+                  },
+                  "level": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "description": "Claimed level for type=verify."
                   }
                 }
               }
@@ -438,6 +448,14 @@
           "standard": {
             "type": "string",
             "description": "Anchor of the corresponding check in the standard, e.g. r3 or a1."
+          },
+          "detail_zh": {
+            "type": "string",
+            "description": "Chinese detail for lang=zh; empty otherwise."
+          },
+          "fix_zh": {
+            "type": "string",
+            "description": "Chinese remediation for lang=zh; empty on passing checks."
           }
         }
       },

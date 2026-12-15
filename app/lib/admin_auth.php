@@ -162,10 +162,11 @@ function admin_audit(string $action, string $target = '', array $detail = []): v
     ]);
 }
 
-function admin_clear_sessions(): void
+function admin_clear_sessions(string $exceptId = ''): void
 {
+    $except = $exceptId !== '' ? 'sess_' . $exceptId : '';
     foreach (glob(af_data_path('admin/sessions', 0700) . '/*') ?: [] as $file) {
-        if (is_file($file)) {
+        if (is_file($file) && ($except === '' || basename($file) !== $except)) {
             @unlink($file);
         }
     }

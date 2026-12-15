@@ -491,6 +491,7 @@ return [
             ],
         ],
         'privacy' => [
+            'eyebrow' => '03 / 隐私与负载',
             'title' => '隐私与负载',
             'paras' => [
                 '扫描器使用明确的 user agent（<code>AIFriendlyBot/0.1</code>），以较短超时和大小限制请求少量公开 URL。结果按 URL 的哈希缓存六小时；我们不保存被扫描地址的明文历史。速率限制使用请求 IP 的短期哈希。数据不出售，本页没有第三方脚本。',
@@ -640,7 +641,7 @@ return [
                 '域名：<a href="https://aifriendly.fyi/">aifriendly.fyi</a>',
             ],
             'colophon_title' => '制作说明',
-            'colophon' => '英文使用 Inter（SIL Open Font License）；中文使用读者系统的 CJK 字体。使用手写 HTML、CSS、原生 JavaScript 和少量 PHP 构建。没有框架、没有第三方脚本，公开页面不设置 Cookie。',
+            'colophon' => '界面使用 Ubuntu（Ubuntu Font Licence），品牌画面使用 Inter（SIL Open Font License）；中文使用读者系统的 CJK 字体。使用手写 HTML、CSS、原生 JavaScript 和少量 PHP 构建。没有框架、没有第三方脚本，公开页面不设置 Cookie。',
         ],
         'cta' => [
             'eyebrow' => '标志属于你',

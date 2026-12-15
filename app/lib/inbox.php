@@ -10,6 +10,26 @@ function inbox_statuses(): array
     return ['new', 'reviewing', 'accepted', 'rejected', 'spam', 'archived', 'deleted'];
 }
 
+/** HMAC of the client IP for abuse review; never a plain IP or reversible hash. */
+function form_ip_hash(string $scope = 'form'): string
+{
+    $file = af_data_path('admin', 0700) . '/ip.key';
+    if (!is_file($file)) {
+        $key = random_bytes(32);
+        @file_put_contents($file, base64_encode($key) . "\n", LOCK_EX);
+        @chmod($file, 0600);
+    }
+    $raw = trim((string) @file_get_contents($file));
+    $key = base64_decode($raw, true);
+    if (!is_string($key) || strlen($key) !== 32) {
+        // Do not block a legitimate form if key storage fails; the hash is
+        // still scoped per request but repeat matching degrades.
+        $key = hash('sha256', 'aifriendly-ip-fallback', true);
+    }
+    $ip = function_exists('client_ip') ? client_ip() : (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+    return hash_hmac('sha256', $scope . '|' . $ip, $key);
+}
+
 function inbox_id(array $record): string
 {
     if (!empty($record['id']) && is_string($record['id'])) {
@@ -220,6 +240,60 @@ function inbox_reindex(): int
     flock($fp, LOCK_UN);
     fclose($fp);
     return $count;
+}
+
+/** Remove IP hashes and user-agent strings from live records after 30 days. */
+function inbox_scrub_pii(int $days = 30): int
+{
+    $cutoff = time() - max(1, $days) * 86400;
+    $lockFile = af_data_path('inbox') . '/scrub.lock';
+    $fp = @fopen($lockFile, 'c+');
+    if (!$fp) {
+        return 0;
+    }
+    flock($fp, LOCK_EX);
+    $changed = 0;
+    foreach (inbox_files() as $file) {
+        $fh = @fopen($file, 'c+');
+        if (!$fh) {
+            continue;
+        }
+        flock($fh, LOCK_EX);
+        rewind($fh);
+        $raw = stream_get_contents($fh) ?: '';
+        $out = '';
+        $fileChanged = false;
+        foreach (preg_split('/\R/', $raw) as $line) {
+            $line = trim($line);
+            if ($line === '') {
+                continue;
+            }
+            $row = json_decode($line, true);
+            if (!is_array($row)) {
+                continue;
+            }
+            $ts = strtotime((string) ($row['created_at'] ?? ''));
+            if ($ts !== false && $ts < $cutoff && (isset($row['ip_hash']) || isset($row['ua']))) {
+                unset($row['ip_hash'], $row['ua']);
+                $line = json_encode($row, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+                $fileChanged = true;
+                $changed++;
+            }
+            $out .= $line . "\n";
+        }
+        if ($fileChanged) {
+            ftruncate($fh, 0);
+            rewind($fh);
+            fwrite($fh, $out);
+            fflush($fh);
+            @chmod($file, 0640);
+        }
+        flock($fh, LOCK_UN);
+        fclose($fh);
+    }
+    flock($fp, LOCK_UN);
+    fclose($fp);
+    return $changed;
 }
 
 /** @return list<array<string,mixed>> */
@@ -442,13 +516,13 @@ function inbox_export_rows(array $records, string $format = 'json'): string
         if ($fh === false) {
             return '';
         }
-        fputcsv($fh, ['id', 'created_at', 'type', 'status', 'name', 'email', 'subject', 'url', 'message', 'evidence', 'spam_score', 'spam_reasons']);
+        fputcsv($fh, ['id', 'created_at', 'type', 'status', 'name', 'email', 'subject', 'url', 'level', 'message', 'evidence', 'spam_score', 'spam_reasons']);
         foreach ($records as $row) {
             $status = inbox_status_get((string) $row['id'])['status'];
             $line = $row + ['status' => $status];
             fputcsv($fh, [
                 $line['id'] ?? '', $line['created_at'] ?? '', $line['type'] ?? '', $status,
-                $line['name'] ?? '', $line['email'] ?? '', $line['subject'] ?? '', $line['url'] ?? '',
+                $line['name'] ?? '', $line['email'] ?? '', $line['subject'] ?? '', $line['url'] ?? '', $line['level'] ?? '',
                 $line['message'] ?? '', $line['evidence'] ?? '', $line['spam_score'] ?? 0,
                 implode('; ', (array) ($line['spam_reasons'] ?? [])),
             ]);

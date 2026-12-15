@@ -22,7 +22,9 @@ app/data/badges.php    badge files, dimensions and snippets
 app/data/resources.php download cards
 api/scan.php           heuristic scanner (localized labels, 30/hour)
 api/contact.php        contact / verify / gallery forms (localized, 6/hour)
-assets/                CSS, JS, fonts, badges, brand assets
+assets/                CSS (site + admin), JS, fonts, badges, brand assets
+bin/                   operator CLI (blocked by nginx)
+tools/                 render/health/cron source files (blocked by nginx)
 .data/                 runtime data (blocked by nginx, 750 www:www)
 ```
 
@@ -30,8 +32,9 @@ assets/                CSS, JS, fonts, badges, brand assets
 
 See `app/DESIGN-SYSTEM.md` for the layout, spacing, type, colour, radius and
 component rules; it is the single source of truth. `app/DESIGN.md` covers the
-brand, mark construction and palettes. `assets/css/site.css` is the only
-implementation, and its `:root` block is the only place tokens are declared.
+brand, mark construction and palettes. `assets/css/site.css` is the public
+implementation and `assets/css/admin.css` is the private console shell. The
+`:root` block in `site.css` is the only place public tokens are declared.
 
 ## Routes
 
@@ -56,7 +59,7 @@ The vhost must:
 
 - serve `/assets/` directly;
 - route everything else through `index.php`;
-- block `/app/` (source) and `/.data/` (runtime);
+- block `/app/` (source), `/bin/` and `/tools/` (operator scripts) and `/.data/` (runtime);
 - allow only `/index.php` and the two API endpoints to execute PHP;
 - keep `/.well-known/acme-challenge/` reachable on port 80 for certbot.
 
@@ -69,7 +72,8 @@ See `/www/server/panel/vhost/nginx/aifriendly.fyi.conf`.
 - Forms: `.data/inbox/YYYY-MM.jsonl`; moderation status in `status.json`.
 - Encrypted inbox backups: `.data/backups/`.
 - Private console, notifications, CLI, backups and metrics: see
-  [`OPS.md`](OPS.md). The console is disabled until `bin/admin init`.
+  [`OPS.md`](OPS.md). The console path returns 404 until `.data/admin/config.json`
+  exists (`bin/admin init`).
 
 The site login user cannot list `.data`; use `sudo`, and use `find -delete`
 rather than a shell glob:
@@ -82,14 +86,21 @@ sudo tail -n 20 /www/aifriendly/.data/inbox/2026-11.jsonl
 ## Checks and tests
 
 ```bash
-find app api -name '*.php' -print0 | xargs -0 -n1 php -l
-curl -sI https://aifriendly.fyi/
-curl -s "https://aifriendly.fyi/api/scan.php?url=aifriendly.fyi&lang=zh"
+php tests/unit.php
+bash tests/lint.sh
+SMOKE=1 bash tests/smoke.sh
 ```
+
+`tests/` covers TOTP, URL/SSRF guards, spam scoring, PII scrubbing, encrypted
+backup round-trips, EN/ZH key parity, syntax, deployed routes, blocked paths,
+security headers and API error contracts. Browser/axe checks still require the
+external Playwright pass described in `tests/README.md`.
 
 Run axe-core and html-validate against the rendered pages before changing layout.
 Test at 320, 390, 768, 1024 and 1440 px; watch for auto-zoom caused by a child
-with a large min-width (tables, pre blocks, grids).
+with a large min-width (tables, pre blocks, grids). The committed `tests/` suite
+covers PHP lint, unit checks and a deployed-site smoke pass; browser/axe runs
+remain an external pre-release step until a Playwright harness is committed.
 
 ## Mark geometry
 

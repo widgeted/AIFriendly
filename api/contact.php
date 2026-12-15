@@ -106,6 +106,7 @@ $name = $clean('name', 120);
 $email = $clean('email', 200);
 $subject = $clean('subject', 200);
 $url = $clean('url', 300);
+$level = $clean('level', 120);
 $message = $clean('message', 5000);
 $evidence = $clean('evidence', 5000);
 
@@ -137,9 +138,10 @@ $record = [
     'email' => $email,
     'subject' => $subject,
     'url' => $url,
+    'level' => $type === 'verify' ? $level : '',
     'message' => $message,
     'evidence' => $evidence,
-    'ip_hash' => hash('sha256', client_ip() . '|aifriendly'),
+    'ip_hash' => form_ip_hash('form'),
     'ua' => mb_substr((string) ($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 240),
 ];
 

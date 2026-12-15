@@ -6,3 +6,6 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # Daily encrypted inbox backup, 30-day rotation. Key: .data/admin/backup.key
 20 3 * * * www cd /www/aifriendly && mkdir -p .data/metrics && /usr/bin/php bin/inbox backup --retain 30 >> /www/aifriendly/.data/metrics/cron.log 2>&1
+
+# Remove IP hashes / user-agent strings from records older than 30 days.
+40 3 * * * www cd /www/aifriendly && mkdir -p .data/metrics && /usr/bin/php bin/inbox scrub --days=30 --yes >> /www/aifriendly/.data/metrics/cron.log 2>&1

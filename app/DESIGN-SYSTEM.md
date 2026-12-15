@@ -439,8 +439,8 @@ One spectrum ramp, two allowed orientations.
 ### Hero
 - Home: `--hero-top` top padding; display + copy left, mark spans both text
   rows on the right; strip margin-top `clamp(32px, 6vh, 64px)`.
-- Interior: `--page-hero-top`, bottom `clamp(40px, 5vw, 64px)`, 2px bottom
-  rule, optional meta row 11/600 uppercase.
+- Interior: `--page-hero-top`, bottom `clamp(40px, 5vw, 64px)`, no bottom
+  rule; optional meta row 11/600 uppercase.
 - At ≤980 the hero visual stacks below the copy, centred.
 
 ---

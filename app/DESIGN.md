@@ -12,8 +12,10 @@ scale, spacing, radii, components, gradients and motion timings — lives in
    remove it.
 2. One geometry, many palettes. The mark is never redrawn. Change fills only
    when a surface needs it, and keep the 2-unit stroke and the ember dot.
-3. Content is constrained; structure can bleed. Section rules and footer bands
-   may span the viewport. Content-column rules do not cut through sidebars.
+3. Content is constrained; structure can bleed. Header, reading progress,
+   hero strip and footer bands may span the viewport. Section boundaries are
+   whitespace and optional tint, not full-width rules. Content-column rules do
+   not cut through sidebars.
 4. Same component, same shell. Buttons share radius, border and shadow. Cards
    share radius, border and resting shadow. Colour may change; geometry may not.
 5. English and Chinese are designed separately. Translation is content, not
@@ -40,15 +42,16 @@ decorative: it answers "how much is left" on long pages.
 
 ## Rules and dividers
 
-- Full-width rules: site header, footer bands, section boundaries, hero strip.
+- Full-width rules: site header, reading progress, home hero strip and footer.
+  Nothing else; section boundaries are whitespace and optional tint.
 - No full-width rule inside a content column, especially the standard page
   alongside the Contents sidebar.
 - Lists use spacing, numbering and type hierarchy. Do not put a rule under every
   item.
 - The standard page has no full-width rules in its body. Level headings, checks,
   audit rows and sources are separated by whitespace and grouping.
-- The compact level summary on the home page may use row rules because it is a
-  three-row comparison, not a 24-row list.
+- The home level comparison is three cards, not a row list. Cards keep local
+  2px borders; no rules span the section.
 
 ## Palettes
 

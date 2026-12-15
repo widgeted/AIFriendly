@@ -6,6 +6,10 @@ require __DIR__ . '/../app/lib/metrics.php';
 
 $scanStart = microtime(true);
 $scanLogged = false;
+$standardCopy = [];
+foreach ((require __DIR__ . '/../app/data/checks.php') as $standardCheck) {
+    $standardCopy[$standardCheck['id']] = $standardCheck;
+}
 
 function scan_done(bool $ok, bool $cache = false): void
 {
@@ -442,10 +446,15 @@ $stdMap = [
     'llms_txt' => 'r6', 'openapi' => 'a2', 'api_docs' => 'a1', 'https' => 'g6', 'security_txt' => 'g6',
 ];
 foreach ($checks as &$c) {
+    $sid = $stdMap[$c['id']] ?? '';
     if ($uiLang === 'zh' && isset($zhLabels[$c['id']])) {
         $c['label'] = $zhLabels[$c['id']];
     }
-    $c['standard'] = $stdMap[$c['id']] ?? '';
+    $c['standard'] = $sid;
+    if ($uiLang === 'zh' && $sid !== '' && isset($standardCopy[$sid])) {
+        $c['detail_zh'] = (string) ($standardCopy[$sid]['desc']['zh'] ?? '');
+        $c['fix_zh'] = (string) ($standardCopy[$sid]['how']['zh'] ?? '');
+    }
 }
 unset($c);
 
