@@ -156,7 +156,9 @@ There is no visitor tracking.
 Cron source is `tools/aifriendly-ops.cron` (installed at `/etc/cron.d/aifriendly-ops`):
 
 - 00:10 — aggregate the previous day, prune raw data;
-- 03:20 — encrypted inbox backup with 30-day rotation.
+- 00:30 — refresh `sitemap.xml` lastmod from app/page/lang mtimes;
+- 03:20 — encrypted inbox backup with 30-day rotation;
+- 03:40 — scrub IP hashes and user agents older than 30 days.
 
 Install or refresh it with:
 

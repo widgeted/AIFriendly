@@ -9,3 +9,6 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # Remove IP hashes / user-agent strings from records older than 30 days.
 40 3 * * * www cd /www/aifriendly && mkdir -p .data/metrics && /usr/bin/php bin/inbox scrub --days=30 --yes >> /www/aifriendly/.data/metrics/cron.log 2>&1
+
+# Keep sitemap lastmod in sync with content sources.
+30 0 * * * root cd /www/aifriendly && /usr/bin/php bin/sitemap >> /var/log/aifriendly-sitemap.log 2>&1

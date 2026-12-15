@@ -25,11 +25,23 @@ function metrics_scan_log(float $start, bool $ok, bool $cache): void
     ]);
 }
 
-function metrics_404_log(string $path): void
+function metrics_normalize_path(string $path): string
 {
     $path = trim(preg_replace('/[\x00-\x1F\x7F]+/', '', $path) ?? '');
-    if ($path === '' || strlen($path) > 240) {
-        $path = substr($path, 0, 240);
+    $path = preg_replace('~/{2,}~', '/', $path) ?? $path;
+    // Keep useful route shapes, redact tokens / emails / long IDs.
+    $path = preg_replace('~/[0-9a-f]{16,}(?=/|$)~i', '/*', $path) ?? $path;
+    $path = preg_replace('~/[^/]*@[^/]*~', '/*', $path) ?? $path;
+    $path = preg_replace('~/\d{5,}(?=/|$)~', '/*', $path) ?? $path;
+    $path = preg_replace('~/[A-Za-z0-9_-]{32,}(?=/|$)~', '/*', $path) ?? $path;
+    return substr($path, 0, 240);
+}
+
+function metrics_404_log(string $path): void
+{
+    $path = metrics_normalize_path($path);
+    if ($path === '') {
+        return;
     }
     af_append_jsonl(metrics_dir() . '/404-' . gmdate('Y-m-d') . '.jsonl', [
         't' => time(),

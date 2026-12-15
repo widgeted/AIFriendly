@@ -1,0 +1,44 @@
+#!/usr/bin/env php
+<?php
+declare(strict_types=1);
+
+/**
+ * Refresh sitemap lastmod from the newest content source.
+ * Routes are intentionally explicit in sitemap.xml; this tool only keeps the
+ * date honest. Run daily as root or the deploy user.
+ */
+
+$root = dirname(__DIR__);
+$sitemap = $root . '/sitemap.xml';
+if (!is_file($sitemap)) {
+    fwrite(STDERR, "sitemap.xml not found\n");
+    exit(1);
+}
+$files = array_merge(
+    glob($root . '/app/pages/*.php') ?: [],
+    glob($root . '/app/lang/*.php') ?: [],
+    glob($root . '/app/data/*.php') ?: [],
+    [$root . '/assets/css/site.css', $root . '/assets/js/site.js']
+);
+$files = array_values(array_filter($files, 'is_file'));
+if (!$files) {
+    fwrite(STDERR, "no content sources found\n");
+    exit(1);
+}
+$last = 0;
+foreach ($files as $file) {
+    $last = max($last, (int) filemtime($file));
+}
+$date = gmdate('Y-m-d', $last);
+$xml = (string) file_get_contents($sitemap);
+$new = preg_replace('~<lastmod>[^<]*</lastmod>~', '<lastmod>' . $date . '</lastmod>', $xml) ?? $xml;
+if ($new !== $xml) {
+    if (file_put_contents($sitemap, $new, LOCK_EX) === false) {
+        fwrite(STDERR, "cannot write sitemap.xml\n");
+        exit(1);
+    }
+    @chmod($sitemap, 0644);
+    echo "sitemap lastmod -> {$date}\n";
+} else {
+    echo "sitemap lastmod already {$date}\n";
+}

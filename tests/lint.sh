@@ -10,7 +10,7 @@ while IFS= read -r -d '' file; do
   fi
 done < <(find app api tests -name '*.php' -print0)
 
-for file in bin/admin bin/inbox bin/metrics; do
+for file in bin/admin bin/inbox bin/metrics bin/sitemap; do
   if ! php -l "$file" >/dev/null; then
     echo "PHP lint failed: $file"
     fail=1
